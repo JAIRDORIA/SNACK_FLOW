@@ -7,9 +7,9 @@ import useNuevaVentaStore from '@/store/useNuevaVentaStore' // para acceder a la
 
 export default function EditarVentaModal({ open, onClose, onVentaEditada }) {
   const {
-    ventaId, fechaEntrega, horaEntrega, detalle,
-    cargando, error, exito,
-    cargarVenta, setFechaEntrega, setHoraEntrega,
+    ventaId, fechaEntrega, horaEntrega, direccionEntrega, detalle,
+    cargando, cargado, error, exito,
+    cargarVenta, setFechaEntrega, setHoraEntrega, setDireccionEntrega,
     modificarProducto, eliminarProducto,
     totalActual, guardarCambios, reset, agregarItem,
     actualizarComposicionCombo,
@@ -241,6 +241,24 @@ export default function EditarVentaModal({ open, onClose, onVentaEditada }) {
                   className="w-full border border-slate-300 rounded-lg text-sm text-slate-700 focus:ring-2 focus:ring-indigo-400 p-2"
                 />
               </div>
+              <div className="md:col-span-2">
+                <label htmlFor="direccion-entrega-editar" className="block text-xs text-slate-500 mb-1">
+                  Dirección de entrega
+                </label>
+                <input
+                  id="direccion-entrega-editar"
+                  type="text"
+                  maxLength={255}
+                  autoComplete="street-address"
+                  value={direccionEntrega}
+                  onChange={e => setDireccionEntrega(e.target.value)}
+                  aria-describedby="direccion-entrega-help"
+                  className="w-full border border-slate-300 rounded-lg text-sm text-slate-700 focus:ring-2 focus:ring-indigo-400 p-2"
+                />
+                <p id="direccion-entrega-help" className="text-xs text-slate-400 mt-1">
+                  Dirección para este pedido. Si la dejas vacía, cocina usará la dirección registrada del cliente.
+                </p>
+              </div>
               <div>
                 <label htmlFor="valor-domicilio-editar" className="block text-xs text-slate-500 mb-1">
                   Valor del domicilio
@@ -465,7 +483,7 @@ export default function EditarVentaModal({ open, onClose, onVentaEditada }) {
             </button>
             <button
               onClick={handleGuardar}
-              disabled={cargando || exito || hayErrorMontos}
+              disabled={cargando || !cargado || exito || hayErrorMontos}
 
               className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-md hover:shadow-lg disabled:opacity-50 transition-all py-2 px-6"
             >

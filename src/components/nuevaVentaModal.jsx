@@ -243,6 +243,14 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
       nuevos[index] = "";
       return nuevos;
     });
+    // La fila 0 replica el medio en el domicilio; su error también deja de aplicar.
+    if (index === 0) setErrorDomicilio("");
+  };
+
+  // Cambia el medio del domicilio de forma independiente al de la venta.
+  const cambiarMedioDomicilio = (value) => {
+    cambiarMedioPagoDomicilio(value);
+    if (errorDomicilio) setErrorDomicilio("");
   };
 
   const agregarFilaAbono = () => {
@@ -263,16 +271,16 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
   };
 
   const handleRegistrar = async () => {
-    // Validación por fila: una transferencia con monto debe tener cuenta.
-    const errores = abonosIniciales.map((abono) =>
-      Number(abono.monto) > 0 && !medioPagoValido(abono)
-        ? "Selecciona la cuenta de transferencia"
-        : "",
-    );
+    // Validación por fila: con monto se exige medio de pago y, si es
+    // transferencia, su cuenta.
+    const errorMedioPago = (value) => {
+      if (!value?.medio_pago) return "Debes seleccionar un medio de pago";
+      if (!medioPagoValido(value)) return "Selecciona la cuenta de transferencia";
+      return "";
+    };
+    const errores = abonosIniciales.map((abono) => errorMedioPago(abono));
     const errorDom =
-      Number(abonoDomicilio.monto) > 0 && !medioPagoValido(abonoDomicilio)
-        ? "Selecciona la cuenta de transferencia"
-        : "";
+      Number(abonoDomicilio.monto) > 0 ? errorMedioPago(abonoDomicilio) : "";
     setErrorDomicilio(errorDom);
     if (errores.some(Boolean) || errorDom) {
       setErroresAbonos(errores);
@@ -1261,7 +1269,7 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
                         medio_pago: abonoDomicilio.medio_pago,
                         medio_pago_id: abonoDomicilio.medio_pago_id ?? null,
                       }}
-                      onChange={cambiarMedioPagoDomicilio}
+                      onChange={cambiarMedioDomicilio}
                       error={errorDomicilio}
                     />
                   </div>

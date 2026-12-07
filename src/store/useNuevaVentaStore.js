@@ -61,7 +61,7 @@ export const useNuevaVentaStore = create((set, get) => ({
   valorDomicilio: 0,
   abonoDomicilio: {
     monto: 0,
-    medio_pago: 'efectivo',
+    medio_pago: '',
     medio_pago_id: null,
     observacion: '',
   },
@@ -94,12 +94,16 @@ export const useNuevaVentaStore = create((set, get) => ({
   },
   cambiarMedioPagoDomicilio: (value) => {
     set((state) => {
-      const esTransferencia = value?.medio_pago === 'transferencia'
+      const medio = value?.medio_pago === 'transferencia'
+        ? 'transferencia'
+        : value?.medio_pago === 'efectivo'
+          ? 'efectivo'
+          : ''
       return {
         abonoDomicilio: {
           ...state.abonoDomicilio,
-          medio_pago: esTransferencia ? 'transferencia' : 'efectivo',
-          medio_pago_id: esTransferencia ? value?.medio_pago_id ?? null : null,
+          medio_pago: medio,
+          medio_pago_id: medio === 'transferencia' ? value?.medio_pago_id ?? null : null,
         },
       }
     })
@@ -109,7 +113,7 @@ export const useNuevaVentaStore = create((set, get) => ({
     set((state) => ({
       abonosIniciales: [
         ...state.abonosIniciales,
-        { monto: 0, medio_pago: 'efectivo', medio_pago_id: null, observacion: '' }
+        { monto: 0, medio_pago: '', medio_pago_id: null, observacion: '' }
       ]
     }))
   },
@@ -126,18 +130,38 @@ export const useNuevaVentaStore = create((set, get) => ({
     })
   },
   // El selector emite { medio_pago, medio_pago_id } juntos. En efectivo el id
-  // siempre queda en null.
+  // siempre queda en null. La primera fila representa el medio de pago de la
+  // venta: al cambiarla se replica en el domicilio (el domicilio se puede
+  // editar después de forma independiente).
   cambiarMedioPagoAbono: (index, value) => {
     set((state) => {
       const nuevos = [...state.abonosIniciales]
       if (!nuevos[index]) return {}
-      const esTransferencia = value?.medio_pago === 'transferencia'
+      const medio = value?.medio_pago === 'transferencia'
+        ? 'transferencia'
+        : value?.medio_pago === 'efectivo'
+          ? 'efectivo'
+          : ''
+      const medioPagoId = medio === 'transferencia' ? value?.medio_pago_id ?? null : null
       nuevos[index] = {
         ...nuevos[index],
-        medio_pago: esTransferencia ? 'transferencia' : 'efectivo',
-        medio_pago_id: esTransferencia ? value?.medio_pago_id ?? null : null,
+        medio_pago: medio,
+        medio_pago_id: medioPagoId,
       }
-      return { abonosIniciales: nuevos }
+
+      const esMedioDeLaVenta = index === 0
+      return {
+        abonosIniciales: nuevos,
+        ...(esMedioDeLaVenta
+          ? {
+              abonoDomicilio: {
+                ...state.abonoDomicilio,
+                medio_pago: medio,
+                medio_pago_id: medioPagoId,
+              },
+            }
+          : {}),
+      }
     })
   },
   pagarCompleto: () => {
@@ -164,7 +188,7 @@ export const useNuevaVentaStore = create((set, get) => ({
         ...abonos,
         {
           monto: subtotal > 0 ? subtotal : 0,
-          medio_pago: 'efectivo',
+          medio_pago: '',
           medio_pago_id: null,
           observacion: '',
         },
@@ -366,7 +390,7 @@ export const useNuevaVentaStore = create((set, get) => ({
       valorDomicilio: 0,
       abonoDomicilio: {
         monto: 0,
-        medio_pago: 'efectivo',
+        medio_pago: '',
         medio_pago_id: null,
         observacion: '',
       },
@@ -401,8 +425,18 @@ export const useNuevaVentaStore = create((set, get) => ({
       set({ errorMsg: 'El abono de domicilio no puede superar el valor del domicilio.' })
       return false
     }
-    // Toda transferencia con monto debe llevar su cuenta (el modal muestra el
-    // error por fila; esto es la última barrera antes de enviar).
+    // Ningún medio de pago viene preseleccionado en el modal: si hay filas de
+    // abono, hay que elegir medio antes de registrar. Luego, toda transferencia
+    // con monto debe llevar su cuenta (el modal muestra el error por fila; esto
+    // es la última barrera antes de enviar).
+    const faltaMedioPago = abonosIniciales.some(
+      (a) => !a.medio_pago
+    ) || (montoDomicilio > 0 && !abonoDomicilio.medio_pago)
+    if (faltaMedioPago) {
+      set({ errorMsg: 'Debes seleccionar un medio de pago' })
+      return false
+    }
+
     const abonoSinCuenta = abonosIniciales.some(
       (a) => Number(a.monto) > 0 && !medioPagoValido(a)
     ) || (montoDomicilio > 0 && !medioPagoValido(abonoDomicilio))

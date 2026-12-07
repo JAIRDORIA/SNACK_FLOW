@@ -20,6 +20,7 @@ Documento de traspaso para continuar el desarrollo en otra conversación. Proyec
 - Todo se guarda en **UTC** en la base de datos (`MYSQL_INIT_COMMAND` ya no fuerza `-05:00`).
 - La conversión a hora Colombia (`America/Bogota`) se hace **solo en la capa de presentación** (frontend) o explícitamente con `zoneinfo` cuando el backend necesita saber "qué es hoy en Colombia" (ej. `pedidos_cocina_service.py`).
 - Hubo un bug de doble conversión (se guardaba ya en hora Colombia pero se interpretaba como UTC al mostrar) — ya resuelto.
+- **Edición de la hora de entrega (2026-12-07):** `GET /ventas/<id>/detalle` devuelve `fecha_entrega` en UTC y `POST /ventas/` interpreta la hora enviada como Bogota, pero `PUT /ventas/<id>` guarda la cadena tal cual (no convierte). `useEditarVentaStore` ahora hace UTC→Bogota al llenar los inputs y Bogota→UTC antes del `PUT`; sin eso la hora editada quedaba 5 h antes al mostrarla.
 
 ## 3. Inventario: bandejas + unidades sueltas
 
@@ -134,6 +135,7 @@ Cotización enviada por **$600.000**, 3 semanas, anticipo 30%:
 - **Bucle de redirección + pantalla en blanco al cerrar sesión (panel de cocina):** `cerrarSesion` borraba la clave `'token'` en vez de `'access_token'`. El token seguía guardado, `Login` mandaba a `/`, y `RutaProtegida` (sin `usuario`, por tanto sin `rol`) se redirigía a sí misma en bucle, sin error en consola. **Regla:** las claves de sesión son `access_token` y `usuario`. Además, conviene que `RutaProtegida` limpie la sesión y mande a `/login` si hay token pero no hay rol.
 - **401 del login vs. sesión vencida:** el interceptor de axios no debe actuar sobre el 401 de `/auth/login`, o se pierde el mensaje "Usuario o contraseña incorrectos".
 - **Un 503 puntual en Render** (visto una vez, sin confirmar causa raíz) — sospecha de cold start del plan free o crash loop por conexiones agotadas. No se dio seguimiento cerrado a este incidente.
+- **Editar dirección de un pedido:** el backend de la rama `feature/camp_edit_direccion` extiende `PUT /ventas/<id>/detalle` con `direccion_entrega` opcional (trim, máx. 255; `""`/`null` guarda `NULL`, campo ausente conserva la actual). `EditarVentaModal` + `useEditarVentaStore` lo cargan de `GET /ventas/<id>/detalle`, lo envían **siempre** (nunca omitido) y actualizan el estado con el valor normalizado de la respuesta 200. Es solo la dirección del pedido: no modifica `clientes.direccion`.
 
 ## 10. Estructura de tablas relevantes (nombres exactos usados en el código)
 
@@ -178,3 +180,5 @@ Rama `feature/paginacion_parametroq`, creada desde `origin/main`. Se adaptó el 
 
 
 *Actualización 2026-11-11 (domicilio como dinero de paso):* backend: `total_ventas` del balance, series y métricas = solo productos; la caja (efectivo/transferencias) sigue incluyendo el domicilio. Las compras tienen `categoria` (`insumo`/`domicilio`) y `venta_id` obligatorio si es domicilio; una venta puede tener varias compras de domicilio y se considera pagada cuando `domicilio_compra_completa` es true (suma de compras >= `valor_domicilio`). Pagar el domicilio se hace desde el botón de moto de la fila de la venta (o desde Compras eligiendo categoría Domicilio y la venta). `useBalanceStore.fetchDetalleCorte` (detalle de corte en Balance) ya usa `subtotal_productos ?? total` para ventas, `totalComprasInsumos` (categoria != 'domicilio') y `utilidad = productos - insumos`. `Ventas.jsx` muestra un aviso al anular una venta con compras de domicilio (`datos.compras_domicilio`, `compras_domicilio_total`, `advertencia` de `PUT /ventas/<id>/anulacion`): esas compras no se anulan solas.
+
+*Actualización 2026-12-07 (medios de pago sin default):* en Nueva Venta los abonos iniciales y el pago del domicilio ya no nacen en `efectivo`; `useNuevaVentaStore` los crea con `medio_pago: ''`. `MedioPagoSelector` no resalta ninguna opción sin selección y `medioPagoValido()` la considera inválida. Al registrar se exige medio para cualquier fila de abono existente (aunque el monto sea 0) y para el domicilio si se abona. El medio de la primera fila de abono se replica en el domicilio (incluye `medio_pago_id` si es transferencia) y el domicilio se puede editar aparte.

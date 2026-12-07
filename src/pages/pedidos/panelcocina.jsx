@@ -114,10 +114,10 @@ function Avatar({ nombre, chico = false }) {
 function DatosCliente({ pedido }) {
   return (
     <span className="flex min-w-0 flex-col">
-      <strong className="text-sm">{pedido.nombre_cliente}</strong>
-      {pedido.celular && <small className="text-xs text-[#0f1226]">📞 {pedido.celular}</small>}
+      <strong className="text-[20px]">{pedido.nombre_cliente}</strong>
+      {pedido.celular && <small className="text-[18px] text-[#0f1226]">📞 {pedido.celular}</small>}
       {pedido.direccion && (
-        <small className="break-words text-xs text-[#0f1226]">📍 {pedido.direccion}</small>
+        <small className="break-words text-[18px] text-[#0f1226]">📍 {pedido.direccion}</small>
       )}
     </span>
   );
@@ -158,7 +158,7 @@ function Saldo({ valor, etiqueta, grande = false, compacto = false }) {
       }`}
     >
       <span>{etiqueta}</span>
-      <strong className={compacto ? 'text-[15px]' : grande ? 'text-[26px]' : 'text-xl'}>
+      <strong className={compacto ? 'text-[12px]' : grande ? 'text-[26px]' : 'text-[18px]'}>
         {fmtCOP(valor)}
       </strong>
     </div>

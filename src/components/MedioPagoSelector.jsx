@@ -21,7 +21,7 @@ const OPCIONES = [
   { value: 'transferencia', label: 'Transferencia', icon: ArrowLeftRight },
 ]
 
-const VALOR_INICIAL = { medio_pago: 'efectivo', medio_pago_id: null }
+const VALOR_INICIAL = { medio_pago: '', medio_pago_id: null }
 
 // "nombre — titular" si hay titular; si no, solo el nombre.
 const etiquetaCuenta = (cuenta) => {
@@ -37,6 +37,7 @@ const tieneCuenta = (value) =>
 
 /**
  * ¿El medio de pago elegido está completo?
+ * - Sin medio: inválido (los formularios no preseleccionan ninguno).
  * - Efectivo: siempre válido.
  * - Transferencia: requiere `medio_pago_id`, salvo que se acepte histórico.
  *
@@ -45,7 +46,9 @@ const tieneCuenta = (value) =>
  * @returns {boolean}
  */
 export function medioPagoValido(value, permitirHistorico = false) {
-  if (value?.medio_pago !== 'transferencia') return true
+  const medio = value?.medio_pago
+  if (medio === 'efectivo') return true
+  if (medio !== 'transferencia') return false
   return tieneCuenta(value) || permitirHistorico === true
 }
 
@@ -97,6 +100,7 @@ export default function MedioPagoSelector({
   }, [cargarCuentas])
 
   const esTransferencia = value?.medio_pago === 'transferencia'
+  const sinMedio = !value?.medio_pago
   const cuentaSeleccionada = esTransferencia && tieneCuenta(value) ? String(value.medio_pago_id) : ''
 
   // Transferencia antigua sin cuenta: se permite guardar/editando sin marcar error.
@@ -132,9 +136,7 @@ export default function MedioPagoSelector({
       <div className="grid grid-cols-2 gap-2" role="group" aria-label="Medio de pago">
         {OPCIONES.map((opcion) => {
           const Icono = opcion.icon
-          const activo = esTransferencia
-            ? opcion.value === 'transferencia'
-            : opcion.value === 'efectivo'
+          const activo = value?.medio_pago === opcion.value
 
           return (
             <button
@@ -155,6 +157,12 @@ export default function MedioPagoSelector({
           )
         })}
       </div>
+
+      {sinMedio && !mostrarError && (
+        <p className="text-xs text-slate-500 mt-2 m-0">
+          Selecciona un medio de pago.
+        </p>
+      )}
 
       {esTransferencia && (
         <div className="mt-2">

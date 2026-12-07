@@ -2,11 +2,57 @@ import { create } from 'zustand'
 import axios from '@/api/axios'
 import { getVentaDetalle } from '@/api/ventas_api'
 
+// La BD guarda `fecha_entrega` en UTC, pero los inputs date/time trabajan con
+// hora Colombia. Sin estas conversiones el modal mostraba la hora UTC y al
+// guardar la hora elegida se guardaba como si ya fuera UTC (quedaba 5 h antes).
+const BOGOTA_TZ = 'America/Bogota'
+
+const utcABogota = (fechaUtc) => {
+  const texto = String(fechaUtc || '')
+  if (!texto) return { fecha: '', hora: '' }
+
+  const fecha = new Date(texto.includes('T') ? texto : texto.replace(' ', 'T') + 'Z')
+  if (Number.isNaN(fecha.getTime())) {
+    const [f, h] = texto.split(' ')
+    return { fecha: f || '', hora: h?.slice(0, 5) || '' }
+  }
+
+  const partes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: BOGOTA_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(fecha).reduce((acc, p) => {
+    if (p.type !== 'literal') acc[p.type] = p.value
+    return acc
+  }, {})
+
+  return {
+    fecha: `${partes.year}-${partes.month}-${partes.day}`,
+    hora: `${partes.hour}:${partes.minute}`,
+  }
+}
+
+// "YYYY-MM-DD" + "HH:MM" en hora Colombia -> "YYYY-MM-DD HH:MM:SS" UTC.
+// Colombia no tiene horario de verano: el offset es siempre -05:00.
+const bogotaAUtc = (fecha, hora) => {
+  const h = hora || '00:00'
+  const local = new Date(`${fecha}T${h}:00-05:00`)
+  if (Number.isNaN(local.getTime())) return `${fecha} ${h}:00`
+  return local.toISOString().slice(0, 19).replace('T', ' ')
+}
+
 const useEditarVentaStore = create((set, get) => ({
   // Datos de la venta
   ventaId: null,
   fechaEntrega: '',
   horaEntrega: '',
+  // Dirección propia del pedido (ventas.direccion_entrega). No es la dirección
+  // registrada del cliente; null/'' significa que cocina usará la del cliente.
+  direccionEntrega: '',
   detalle: [], // { tipo, producto_id, combo_id, nombre_producto, cantidad, precio_unitario, productos? }
   // Domicilio: valor actual, valor con el que se cargó (para enviarlo solo si
   // cambió) y montos ya pagados que limitan la edición.
@@ -17,6 +63,7 @@ const useEditarVentaStore = create((set, get) => ({
 
   // UI
   cargando: false,
+  cargado: false,
   error: null,
   exito: false,
 
@@ -24,20 +71,22 @@ const useEditarVentaStore = create((set, get) => ({
   setVentaId: (id) => set({ ventaId: id }),
   setFechaEntrega: (f) => set({ fechaEntrega: f }),
   setHoraEntrega: (h) => set({ horaEntrega: h }),
+  setDireccionEntrega: (d) => set({ direccionEntrega: d ?? '' }),
   setValorDomicilio: (v) => set({ valorDomicilio: Number(v) || 0 }),
 
   // Cargar datos de la venta a editar
   cargarVenta: async (id) => {
-    set({ cargando: true, error: null, exito: false })
+    set({ cargando: true, cargado: false, error: null, exito: false })
     try {
       const res = await getVentaDetalle(id)
       const data = res.data
-      const [fecha, hora] = (data.fecha_entrega || '').split(' ')
+      const { fecha, hora } = utcABogota(data.fecha_entrega)
       const valorDomicilio = Number(data.valor_domicilio) || 0
       set({
         ventaId: id,
-        fechaEntrega: fecha || '',
-        horaEntrega: hora?.slice(0, 5) || '', // HH:MM
+        fechaEntrega: fecha,
+        horaEntrega: hora,
+        direccionEntrega: data.direccion_entrega ?? '',
         valorDomicilio,
         valorDomicilioOriginal: valorDomicilio,
         domicilioPagado: Number(data.domicilio_pagado) || 0,
@@ -55,9 +104,10 @@ const useEditarVentaStore = create((set, get) => ({
           productos: d.es_combo === 1 ? (d.combo_productos || null) : null,
         })),
         cargando: false,
+        cargado: true,
       })
     } catch (err) {
-      set({ error: 'Error al cargar la venta', cargando: false })
+      set({ error: 'Error al cargar la venta', cargando: false, cargado: false })
     }
   },
 
@@ -113,10 +163,14 @@ const useEditarVentaStore = create((set, get) => ({
   // Guardar cambios
   guardarCambios: async () => {
     const {
-      ventaId, fechaEntrega, horaEntrega, detalle,
+      ventaId, fechaEntrega, horaEntrega, direccionEntrega, detalle,
       valorDomicilio, valorDomicilioOriginal, domicilioPagado, productosPagado,
+      cargado, cargando,
     } = get()
     if (!ventaId) return false
+    // No permitir guardar antes de tener el detalle cargado: si se enviara una
+    // dirección vacía sin haberla leído, se borraría la dirección del pedido.
+    if (!cargado || cargando) return false
 
     if (!fechaEntrega) {
       set({ error: 'La fecha de entrega es requerida' })
@@ -186,23 +240,37 @@ const useEditarVentaStore = create((set, get) => ({
         body.valor_domicilio = domicilioRedondeado
       }
 
-      await axios.put(`/ventas/${ventaId}/detalle`, body)
+      // La dirección del pedido se envía SIEMPRE: ausente = conservar la actual;
+      // null/'' = borrarla (cocina vuelve a usar la del cliente).
+      body.direccion_entrega = String(direccionEntrega || '').trim() || null
 
-      const horaConSegundos = horaEntrega ? `${horaEntrega}:00` : '00:00:00'
-      const nuevaFecha = `${fechaEntrega} ${horaConSegundos}`
+      const resDetalle = await axios.put(`/ventas/${ventaId}/detalle`, body)
+      const direccionGuardada = resDetalle.data?.direccion_entrega ?? ''
+      // Reflejar de inmediato el valor normalizado por el backend (trim/null).
+      set({ direccionEntrega: direccionGuardada })
+
+      // El PUT /ventas/<id> del backend guarda la cadena tal cual (sin
+      // convertir), así que aquí se envía ya en UTC.
+      const nuevaFecha = bogotaAUtc(fechaEntrega, horaEntrega)
       await axios.put(`/ventas/${ventaId}`, { fecha_entrega: nuevaFecha })
 
       set({
         cargando: false,
         exito: true,
+        direccionEntrega: direccionGuardada,
         valorDomicilio: domicilioRedondeado,
         valorDomicilioOriginal: domicilioRedondeado,
       })
       return true
     } catch (err) {
+      const mensajeBackend = err.response?.data?.mensaje
+      const status = err.response?.status
+      const esErrorDeNegocio = status === 400 || status === 404
       set({
         cargando: false,
-        error: err.response?.data?.mensaje || 'Error al guardar los cambios',
+        error: esErrorDeNegocio && mensajeBackend
+          ? mensajeBackend
+          : 'Error al guardar los cambios',
       })
       return false
     }
@@ -213,12 +281,14 @@ const useEditarVentaStore = create((set, get) => ({
     ventaId: null,
     fechaEntrega: '',
     horaEntrega: '',
+    direccionEntrega: '',
     detalle: [],
     valorDomicilio: 0,
     valorDomicilioOriginal: 0,
     domicilioPagado: 0,
     productosPagado: 0,
     cargando: false,
+    cargado: false,
     error: null,
     exito: false,
   }),

@@ -215,10 +215,17 @@ src/components/
 │
 ├── nuevaVentaModal.jsx       # Modal: crear venta (incluye combos)
 ├── EditarVentaModal.jsx      # Modal: editar venta
-├── NuevoAbonoModal.jsx       # Modal: registrar abono a venta
+├── NuevoAbonoModal.jsx       # Modal: registrar abono a venta (prop `ventaFija`:
+│                             #   venta precargada, usada desde el detalle de venta)
 ├── nuevoprestamomodal.jsx    # Modal: nuevo préstamo
 └── Pagarprestamomodal.jsx    # Modal: pagar/abonar préstamo
 ```
+
+**`NuevoAbonoModal` — dos modos:** con búsqueda (módulo Abonos) o con
+`ventaFija` (detalle de venta en `Ventas.jsx`), que omite cliente/selector y
+precarga `productos_pendiente` y `domicilio_pendiente`. `capaClase` permite
+apilarlo (`z-[80]`) sobre el detalle (`z-[70]`). El abono exige corte abierto y
+se registra con la fecha de hoy en `America/Bogota`.
 
 **Flujo del `Layout`:** `layout.jsx` renderiza `Sidebar` + `Header` y, en el `<main>`, un
 `<Outlet/>` donde React Router inyecta la página activa (`Dashboard`, `Ventas`, etc.).

@@ -16,6 +16,7 @@ import {
   ChevronDown,
   Info,
   DollarSign,
+  Banknote,
   Clock3,
   ShoppingBag,
   PanelBottom,
@@ -27,6 +28,7 @@ import {
 } from "lucide-react";
 import useVentasStore from "@/store/useVentasStore";
 import NuevaVentaModal from "@/components/nuevaVentaModal";
+import NuevoAbonoModal from "@/components/NuevoAbonoModal";
 import {
   getVentaDetalle,
   getVentaComprobante,
@@ -166,12 +168,14 @@ export default function Ventas() {
 
   const [detalleVenta, setDetalleVenta] = useState(null);
   const [cargandoDetalle, setCargandoDetalle] = useState(false);
+  // Venta que se está cobrando: abre NuevoAbonoModal en modo `ventaFija`
+  // (modal de detalle → "Pagar / Abonar").
+  const [pagoVenta, setPagoVenta] = useState(null);
   // Nombres de productos para mostrar la composición de los combos
   // personalizados en el detalle (se piden una sola vez por sesión).
   const productosRef = useRef({});
   const [busqueda, setBusqueda] = useState("");
   const [busquedaInput, setBusquedaInput] = useState(busqueda);
-  const [modalOpen, setModalOpen] = useState(false);
   const [eliminarId, setEliminarId] = useState(null);
   const [anulando, setAnulando] = useState(false);
   const [comprobante, setComprobante] = useState(null);
@@ -180,10 +184,9 @@ export default function Ventas() {
   const [panelFiltro, setPanelFiltro] = useState(false);
   const filtroRef = useRef(null);
   const [modalNuevaVenta, setModalNuevaVenta] = useState(false);
-  const { cargarAbonos, getMedioPago } = useAbonosStore();
+  const { cargarAbonos, getMedioPago, invalidarVenta } = useAbonosStore();
   const { balance } = useDashboardStore();
   const [editarModalOpen, setEditarModalOpen] = useState(false);
-  const [ventaAEditar, setVentaAEditar] = useState(null);
   const { cargarVenta } = useEditarVentaStore();
   const [entregarId, setEntregarId] = useState(null);
   // Venta cuyo domicilio se va a pagar al domiciliario (abre ModalCompra en categoría Domicilio).
@@ -973,9 +976,14 @@ export default function Ventas() {
                             title="Ver detalle"
                             aria-label={`Ver detalle de la venta ${v.id_venta}`}
                             onClick={() => verDetalle(v.id_venta)}
-                            className="w-8 h-8 rounded-lg flex items-center justify-center bg-white border border-slate-200 text-slate-500 transition-all hover:bg-indigo-600 hover:border-indigo-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 cursor-pointer"
+                            disabled={cargandoDetalle}
+                            className="w-8 h-8 rounded-lg flex items-center justify-center bg-white border border-slate-200 text-slate-500 transition-all hover:bg-indigo-600 hover:border-indigo-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 cursor-pointer disabled:opacity-50 disabled:cursor-progress"
                           >
-                            <Info size={15} />
+                            {cargandoDetalle ? (
+                              <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Info size={15} aria-hidden="true" />
+                            )}
                           </button>
                           {v.estado === "pendiente" && (
                             <button
@@ -1192,13 +1200,29 @@ export default function Ventas() {
                         </span>
                       )}
                     </div>
-                    <button
-                      onClick={() => setEntregarId(p.id)}
-                      className="text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors py-1.5 px-3"
-                      style={{ cursor: "pointer" }}
-                    >
-                      Confirmar
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        title="Ver detalle"
+                        aria-label={`Ver detalle de la venta ${p.id}`}
+                        onClick={() => verDetalle(p.id)}
+                        disabled={cargandoDetalle}
+                        className="w-8 h-8 rounded-lg flex items-center justify-center bg-white border border-slate-200 text-slate-500 transition-all hover:bg-indigo-600 hover:border-indigo-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 cursor-pointer disabled:opacity-50 disabled:cursor-progress"
+                      >
+                        {cargandoDetalle ? (
+                          <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Info size={15} aria-hidden="true" />
+                        )}
+                      </button>
+                      <button
+                        onClick={() => setEntregarId(p.id)}
+                        className="text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors py-1.5 px-3"
+                        style={{ cursor: "pointer" }}
+                      >
+                        Confirmar
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -1266,10 +1290,13 @@ export default function Ventas() {
       )}
 
       {/* ═══ MODAL DETALLE VENTA ═══ */}
+      {/* z-[70]: se abre también desde el listado "por confirmar" (z-[55]) y
+          debe quedar por encima; el comprobante (z-[75]) y el abono (z-[80]) van
+          encima de este. */}
       {detalleVenta && (
         <div
 
-          className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-1"
+          className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-[70] p-1"
         >
           <div className="bg-white rounded-2xl w-full max-w-4xl shadow-2xl modal-card">
             {/* header */}
@@ -1625,6 +1652,35 @@ export default function Ventas() {
                 </span>
               </div>
               <div className="flex items-center gap-2">
+                {/* Cobro: venta fija para NuevoAbonoModal (montos precargados). */}
+                {detalleVenta.estado !== "anulada" &&
+                  (Number(detalleVenta.saldo_pendiente) > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPagoVenta({
+                          id_venta: detalleVenta.id,
+                          nombre_cliente: detalleVenta.nombre_cliente,
+                          total: detalleVenta.total,
+                          saldo_pendiente: detalleVenta.saldo_pendiente,
+                          valor_domicilio: detalleVenta.valor_domicilio,
+                          productos_pendiente: detalleVenta.productos_pendiente,
+                          domicilio_pendiente: detalleVenta.domicilio_pendiente,
+                          estado: detalleVenta.estado,
+                        })
+                      }
+                      className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold transition-all shadow-sm py-1.5 px-3"
+                      style={{ cursor: "pointer" }}
+                    >
+                      <Banknote size={14} aria-hidden="true" />
+                      Pagar / Abonar
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5 text-xs rounded-full font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 py-1 px-2.5">
+                      <CheckCircle2 size={12} aria-hidden="true" />
+                      Pagada
+                    </span>
+                  ))}
                 <button
                   onClick={() => verComprobante(detalleVenta.id)}
                   disabled={cargandoComprobante}
@@ -1651,10 +1707,11 @@ export default function Ventas() {
         </div>
       )}
       {/* Modal comprobante */}
+      {/* z-[75]: se abre desde el footer del detalle (z-[70]). */}
       {mostrarComprobante && comprobante && (
         <div
 
-          className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 no-print p-4"
+          className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[75] no-print p-4"
         >
           <div className="bg-white rounded-2xl w-full max-w-3xl shadow-2xl modal-card print-container">
             {/* Header del comprobante */}
@@ -1971,6 +2028,25 @@ export default function Ventas() {
           fetchVentas(1, 20, balance?.corte_id);
           cargarIngresosCorte(); // la edición puede alterar abonos/total
           setEditarModalOpen(false);
+        }}
+      />
+      {/* ═══ MODAL PAGAR / ABONAR (abierto desde el detalle de venta) ═══ */}
+      {/* Se apila por encima del detalle (z-[70]) con capaClase. */}
+      <NuevoAbonoModal
+        open={Boolean(pagoVenta)}
+        ventaFija={pagoVenta}
+        capaClase="z-[80]"
+        onClose={() => setPagoVenta(null)}
+        onAbonoCreado={() => {
+          const id = pagoVenta?.id_venta;
+          setPagoVenta(null);
+          // El medio de pago de la fila puede haber cambiado: se invalida la
+          // caché y fetchVentas la vuelve a pedir.
+          if (id != null) invalidarVenta(id);
+          // El detalle sigue abierto: se refresca con los abonos nuevos.
+          if (id != null) verDetalle(id);
+          fetchVentas(pagina, 20, balance?.corte_id, busqueda, { silent: true });
+          cargarIngresosCorte(); // el abono entra al corte
         }}
       />
     </div>

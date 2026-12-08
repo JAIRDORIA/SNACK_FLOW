@@ -114,7 +114,16 @@ Marcar "Entregar" desde el panel de cocina **no** descuenta inventario ni cambia
 - **Chip** "En cocina · {hora_local}" junto al badge de Estado en la fila de cada venta que cocina ya entregó.
 - Refresco silencioso cada ~30 s (pausado con `document.hidden`) y tras entregar o anular una venta.
 - Si la petición falla (por ejemplo 403), el aviso simplemente no se muestra: no hay alertas ni cierre de sesión.
+- **Botón "i" en el listado por confirmar (2026-12-08):** cada fila del modal tiene además un botón de detalle que llama `verDetalle(p.id)` (el `id` del endpoint es el de la venta) **sin cerrar el listado**. Orden de apilado: listado `z-[55]`, detalle `z-[70]`, comprobante `z-[75]`, abono `z-[80]`.
 - **A decidir:** según la regla de acceso, `/pedidos-cocina/*` solo deja pasar a `cocina` y `admin`. Si el rol `cajero` también debe ver el aviso, hay que abrirle `GET /pedidos-cocina/por-confirmar` en el backend.
+
+### Pagar / abonar desde el detalle de venta (2026-12-08)
+- El footer del modal de detalle (`Ventas.jsx`) muestra **Pagar / Abonar** cuando `estado !== 'anulada'` y `saldo_pendiente > 0` (si ya está pagada, un chip "Pagada"). Abre `NuevoAbonoModal` con la prop `ventaFija` y `capaClase="z-[80]"`.
+- `ventaFija` = `{ id_venta, nombre_cliente, total, saldo_pendiente, valor_domicilio, productos_pendiente, domicilio_pendiente, estado }` (todo viene de `GET /ventas/<id>/detalle`, sin cálculos nuevos). En ese modo se omite la búsqueda de cliente y se precargan **productos y domicilio pendientes** (bajarlos = abono parcial).
+- Tras registrar: se refresca el detalle (sigue abierto), la fila de la tabla (`fetchVentas` silencioso), el KPI de ingresos del corte y se invalida la caché de medio de pago de esa venta (`useAbonoStore.invalidarVenta`).
+- **Corte:** el abono exige `corte_id`. Sin corte abierto (`/cortes/balance` responde 404) el modal avisa y deshabilita el botón; ya no revienta con `balance.corte_id`.
+- **Fecha del abono:** se envía la fecha de HOY en `America/Bogota` (`DD/MM/YYYY`). Antes se usaba la fecha UTC, que desde las 19:00 locales ya es la del día siguiente.
+- Fallo parcial (productos OK, domicilio falla): en modo `ventaFija` la recarga se hace con `GET /ventas/<id>/detalle` (no hay `clienteSeleccionado`).
 
 ---
 

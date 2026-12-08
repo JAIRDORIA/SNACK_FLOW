@@ -1346,13 +1346,32 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
         {/* Footer */}
         <div
 
-          className="shrink-0 safe-bottom border-t border-slate-100 bg-slate-50/50 flex flex-wrap justify-between items-center gap-2 pt-4 px-6"
+          className="shrink-0 safe-bottom border-t border-slate-100 bg-slate-50/50 flex flex-wrap justify-between items-center gap-x-4 gap-y-2 pt-4 px-6"
         >
-          <span className="text-sm text-slate-500">
-            {detalle.length > 0
-              ? `${detalle.length} producto(s)`
-              : "Sin productos"}
-          </span>
+          {/* Totales también aquí: el resumen del cuerpo vive al final del área
+              con scroll y en pantallas pequeñas queda fuera de vista, mientras
+              que este pie siempre está visible. */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 min-w-0">
+            <span className="text-sm text-slate-500">
+              {detalle.length > 0
+                ? `${detalle.length} producto(s)`
+                : "Sin productos"}
+            </span>
+            <span className="text-sm font-semibold text-slate-800 tabular-nums">
+              Total: ${totalVenta().toLocaleString("es-CO")}
+            </span>
+            {saldoPendiente() > 0 ? (
+              <span className="text-sm font-medium text-amber-600 tabular-nums">
+                Saldo: ${saldoPendiente().toLocaleString("es-CO")}
+              </span>
+            ) : (
+              totalVenta() > 0 && (
+                <span className="text-sm font-medium text-emerald-600">
+                  Pagada
+                </span>
+              )
+            )}
+          </div>
           <div className="flex gap-2">
             <button
               onClick={() => {

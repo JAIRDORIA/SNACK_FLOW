@@ -18,10 +18,14 @@ body {
    el pie de las pantallas queda detrás de la barra del navegador.
    Se declara `vh` primero como respaldo y `dvh` después: los
    navegadores que no entienden `dvh` ignoran la segunda línea.
+   Al final se usa `--app-vv-height`, que `useViewportHeight` publica con
+   el alto del viewport visible (`visualViewport`): cubre Safari viejo sin
+   `dvh` y el teclado virtual.
    ───────────────────────────────────────────────────────────── */
 .app-shell {
   height: 100vh;
   height: 100dvh;
+  height: var(--app-vv-height, 100vh);
 }
 
 .min-h-app {
@@ -40,6 +44,13 @@ body {
   flex-direction: column;
   max-height: calc(100vh - 2rem);
   max-height: calc(100dvh - 2rem - env(safe-area-inset-bottom, 0px));
+  /* Alto real del viewport visible: si la tarjeta queda más alta que la
+     pantalla, el overlay (fixed, sin scroll) deja el pie fuera de alcance. */
+  max-height: calc(var(--app-vv-height, 100vh) - 2rem - env(safe-area-inset-bottom, 0px));
+  /* Con el teclado abierto (iOS no encoge el viewport de layout) la tarjeta
+     sube: el margen se reparte con el centrado del overlay y el pie queda por
+     encima del teclado. Sin teclado vale 0 y no cambia nada. */
+  margin-bottom: var(--app-kb-offset, 0px);
   overflow: hidden;
 }
 

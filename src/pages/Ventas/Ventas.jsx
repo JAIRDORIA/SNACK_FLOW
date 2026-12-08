@@ -2142,16 +2142,25 @@ export default function Ventas() {
         open={modalNuevaVenta}
         onClose={() => setModalNuevaVenta(false)}
         onVentaCreada={() => {
-          fetchVentas(1, 20, balance?.corte_id);
+          // Refresco SILENCIOSO: con `fetchVentas` normal la página entra en
+          // estado de carga y se desmonta (incluido el modal), lo que en
+          // celulares con red lenta se ve como "se puso todo en blanco".
+          // El modal muestra "Venta registrada" 1 s y él mismo se cierra.
+          setBusqueda("");
+          setBusquedaInput("");
+          fetchVentas(1, 20, balance?.corte_id, "", { silent: true });
           cargarIngresosCorte(); // la venta puede traer abonos iniciales
-          setModalNuevaVenta(false);
         }}
       />
       <EditarVentaModal
         open={editarModalOpen}
         onClose={() => setEditarModalOpen(false)}
         onVentaEditada={() => {
-          fetchVentas(1, 20, balance?.corte_id);
+          // Mismo criterio que al crear: refresco silencioso para no desmontar
+          // la página mientras se pinta la tabla.
+          setBusqueda("");
+          setBusquedaInput("");
+          fetchVentas(1, 20, balance?.corte_id, "", { silent: true });
           cargarIngresosCorte(); // la edición puede alterar abonos/total
           setEditarModalOpen(false);
         }}

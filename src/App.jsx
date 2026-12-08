@@ -15,6 +15,7 @@ import CombosManager from './components/combosmanager'
 import PrimerCorte from './pages/pcorte/PrimerCorte'
 import RequireCorte from './components/RequireCortes'
 import useInactivityTimer from './hooks/useInactivityTimer'
+import useViewportHeight from './hooks/useViewportHeight'
 import Auditoria from '@/pages/auditoria/Auditoria'
 import Prestamos from './pages/prestamos/prestamos'
 import PanelCocina from './pages/pedidos/panelcocina'
@@ -50,6 +51,9 @@ function RutaProtegida({ children, rolesPermitidos }) {
 }
 
 function App() {
+  // Alto real del viewport visible en variables CSS (modales/teclado móvil).
+  useViewportHeight()
+
   return (
     <BrowserRouter>
       <Routes>

@@ -202,6 +202,7 @@ src/components/
 │
 ├── RequireCortes.jsx     # Guarda: exige que exista al menos un corte (si no, -> /primer-corte)
 ├── RutaAdminPrincipal.jsx# Guarda: solo el usuario admin principal (id === 1)
+├── ErrorBoundary.jsx     # Barrera de errores de render (evita la pantalla en blanco)
 │
 ├── Toast.jsx             # Notificaciones tipo toast
 │
@@ -280,10 +281,17 @@ src/pages/
 
 ```
 src/hooks/
-└── useInactivityTimer.js   # Cierra sesión tras N minutos sin actividad (eventos del navegador)
+├── useInactivityTimer.js   # Cierra sesión tras N minutos sin actividad (eventos del navegador)
+└── useViewportHeight.js    # Publica --app-vv-height / --app-kb-offset (alto real del viewport y teclado)
 ```
 
-Se usa dentro de `RutaProtegida` (en `App.jsx`), por lo que aplica a toda la app protegida.
+`useInactivityTimer` se usa dentro de `RutaProtegida` (en `App.jsx`), por lo que aplica a toda la app protegida.
+
+`useViewportHeight` se monta una vez en `App.jsx` y alimenta a `index.css`:
+`.app-shell` y `.modal-card` calculan su alto con `--app-vv-height` (en vez de
+`vh`/`dvh`, que fallan en Safari viejo y con el teclado) y `.modal-card` suma
+`margin-bottom: --app-kb-offset` para que el pie del modal quede visible con el
+teclado abierto en iOS.
 
 ---
 

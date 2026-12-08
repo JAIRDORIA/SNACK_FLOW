@@ -67,6 +67,14 @@ hay un segundo punto de entrada:**
   montos de productos y domicilio precargados) y `capaClase="z-[80]"`.
 - Sin corte abierto (`balance.corte_id` nulo; `/cortes/balance` responde 404) el
   modal muestra un aviso y deshabilita el botón en lugar de fallar.
+- **Ningún medio de pago viene preseleccionado** (estado `{ medio_pago: '',
+  medio_pago_id: null }`, igual que en Nueva venta): el cajero debe elegir
+  Efectivo o Transferencia para productos y para domicilio. Con monto > 0 y sin
+  medio, el registro se bloquea con "Debes seleccionar un medio de pago"
+  (`medioPagoValido` devuelve `false` cuando `medio_pago` está vacío).
+- **El domicilio hereda el medio de productos:** al elegir (o cambiar) el medio
+  de pago de los productos se copia el mismo valor —método y cuenta— al bloque
+  de domicilio; el usuario puede cambiarlo después si cobra distinto.
 
 ### c) Editar abono — **no existe**
 

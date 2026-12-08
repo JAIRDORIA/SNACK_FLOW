@@ -23,6 +23,11 @@ const fechaHoyColombia = () => {
   return `${dia}/${mes}/${anio}`
 }
 
+// Ningún medio de pago viene preseleccionado: el cajero debe elegirlo antes de
+// registrar (evita cobros por omisión en efectivo). `''` es el valor "sin
+// elegir" que entiende `MedioPagoSelector` / `medioPagoValido`.
+const medioVacio = () => ({ medio_pago: '', medio_pago_id: null })
+
 /**
  * Registro de abonos.
  *
@@ -52,10 +57,10 @@ export default function NuevoAbonoModal({
   const [ventasCliente, setVentasCliente] = useState([])
   const [ventaSeleccionada, setVentaSeleccionada] = useState(null)
   const [monto, setMonto] = useState(0)
-  const [medioPago, setMedioPago] = useState({ medio_pago: 'efectivo', medio_pago_id: null })
+  const [medioPago, setMedioPago] = useState(medioVacio())
   // Pago del domicilio: monto y medio independientes de los productos.
   const [montoDomicilio, setMontoDomicilio] = useState(0)
-  const [medioPagoDomicilio, setMedioPagoDomicilio] = useState({ medio_pago: 'efectivo', medio_pago_id: null })
+  const [medioPagoDomicilio, setMedioPagoDomicilio] = useState(medioVacio())
   const [observacion, setObservacion] = useState('')
   const [cargandoVentas, setCargandoVentas] = useState(false)
   const [enviando, setEnviando] = useState(false)
@@ -85,8 +90,8 @@ useEffect(() => {
     setVentaSeleccionada(null)
     setMonto(0)
     setMontoDomicilio(0)
-    setMedioPago({ medio_pago: 'efectivo', medio_pago_id: null })
-    setMedioPagoDomicilio({ medio_pago: 'efectivo', medio_pago_id: null })
+    setMedioPago(medioVacio())
+    setMedioPagoDomicilio(medioVacio())
     setObservacion('')
     setError('')
     setErrorMedioPago('')
@@ -103,6 +108,8 @@ useEffect(() => {
     setVentaSeleccionada(ventaFija)
     setMonto(Number(ventaFija.productos_pendiente) || 0)
     setMontoDomicilio(Number(ventaFija.domicilio_pendiente) || 0)
+    setMedioPago(medioVacio())
+    setMedioPagoDomicilio(medioVacio())
     setError('')
     setErrorMedioPago('')
     setErrorMedioPagoDomicilio('')
@@ -245,15 +252,27 @@ useEffect(() => {
       setError('No hay un corte abierto. Abre un corte para poder registrar el pago.')
       return
     }
-    // Transferencia sin cuenta: se valida por cada medio de pago.
-    let hayErrorMedio = false
-    if (montoProductos > 0 && !medioPagoValido(medioPago)) {
-      setErrorMedioPago('Selecciona la cuenta de transferencia')
-      hayErrorMedio = true
+    // Medio de pago por concepto: ninguno viene preseleccionado, así que se
+    // exige elegirlo; si es transferencia, además su cuenta.
+    const errorMedio = (value) => {
+      if (!value?.medio_pago) return 'Debes seleccionar un medio de pago'
+      if (!medioPagoValido(value)) return 'Selecciona la cuenta de transferencia'
+      return ''
     }
-    if (montoDom > 0 && !medioPagoValido(medioPagoDomicilio)) {
-      setErrorMedioPagoDomicilio('Selecciona la cuenta de transferencia')
-      hayErrorMedio = true
+    let hayErrorMedio = false
+    if (montoProductos > 0) {
+      const msg = errorMedio(medioPago)
+      if (msg) {
+        setErrorMedioPago(msg)
+        hayErrorMedio = true
+      }
+    }
+    if (montoDom > 0) {
+      const msg = errorMedio(medioPagoDomicilio)
+      if (msg) {
+        setErrorMedioPagoDomicilio(msg)
+        hayErrorMedio = true
+      }
     }
     if (hayErrorMedio) return
 
@@ -481,6 +500,11 @@ useEffect(() => {
                       onChange={(value) => {
                         setMedioPago(value)
                         if (errorMedioPago) setErrorMedioPago('')
+                        // El domicilio hereda el medio de pago de los productos
+                        // (mismo método y misma cuenta). El usuario puede
+                        // cambiarlo después si lo cobra distinto.
+                        setMedioPagoDomicilio(value)
+                        if (errorMedioPagoDomicilio) setErrorMedioPagoDomicilio('')
                       }}
                       disabled={enviando}
                       error={errorMedioPago}

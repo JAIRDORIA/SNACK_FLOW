@@ -124,6 +124,8 @@ Marcar "Entregar" desde el panel de cocina **no** descuenta inventario ni cambia
 - **Corte:** el abono exige `corte_id`. Sin corte abierto (`/cortes/balance` responde 404) el modal avisa y deshabilita el botón; ya no revienta con `balance.corte_id`.
 - **Fecha del abono:** se envía la fecha de HOY en `America/Bogota` (`DD/MM/YYYY`). Antes se usaba la fecha UTC, que desde las 19:00 locales ya es la del día siguiente.
 - Fallo parcial (productos OK, domicilio falla): en modo `ventaFija` la recarga se hace con `GET /ventas/<id>/detalle` (no hay `clienteSeleccionado`).
+- **Medio de pago sin preselección:** el modal arranca con `{ medio_pago: '', medio_pago_id: null }` en productos y domicilio; el cajero debe elegir. Con monto > 0 y sin medio se bloquea con "Debes seleccionar un medio de pago" (`medioPagoValido` ya devuelve `false` para vacío, igual que en Nueva venta). Aplica también al modal del módulo Abonos (mismo componente).
+- **El domicilio hereda el medio de productos:** el `onChange` del selector de productos copia método y cuenta al selector de domicilio; luego el usuario puede cambiarlo.
 
 ---
 

@@ -568,6 +568,33 @@ export default function Ventas() {
       </div>
     );
 
+  // ── Pago AL DOMICILIARIO (compras categoria='domicilio') ──
+  // Ojo con los dos flujos del domicilio: `domicilio_pagado/pendiente` es lo que
+  // paga el CLIENTE por el domicilio; `*_compra` es lo que se le paga al
+  // domiciliario. Aquí se muestra el segundo.
+  const valorDomicilioDetalle = Number(detalleVenta?.valor_domicilio) || 0;
+  const pagoDomiciliario =
+    detalleVenta?.domicilio_pagado_compra != null
+      ? Number(detalleVenta.domicilio_pagado_compra) || 0
+      : null;
+  const pendienteDomiciliario =
+    detalleVenta?.domicilio_pendiente_compra != null
+      ? Math.max(0, Number(detalleVenta.domicilio_pendiente_compra) || 0)
+      : 0;
+  // `domicilio_compra_completa` (backend) es la fuente de verdad; si no viniera
+  // (API vieja) se deduce de los montos con 1 centavo de tolerancia.
+  const domiciliarioPagado =
+    detalleVenta?.domicilio_compra_completa === true ||
+    (pagoDomiciliario != null &&
+      valorDomicilioDetalle > 0 &&
+      pagoDomiciliario + 0.01 >= valorDomicilioDetalle);
+  const ventaAnulada = detalleVenta?.estado === "anulada";
+  // Sin los montos del pago al domiciliario no se afirma nada: no se pinta.
+  const mostrarPagoDomiciliario =
+    Boolean(detalleVenta) &&
+    valorDomicilioDetalle > 0 &&
+    pagoDomiciliario != null;
+
   return (
     <div className="flex-1 bg-gray-50 p-8">
       <div
@@ -1425,7 +1452,7 @@ export default function Ventas() {
 
               {/* Desglose productos / domicilio (solo si la venta tiene domicilio) */}
               {Number(detalleVenta.valor_domicilio) > 0 && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
                   <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
                     <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
                       Productos
@@ -1475,6 +1502,54 @@ export default function Ventas() {
                         </dd>
                       </div>
                     </dl>
+
+                    {/* Pago AL DOMICILIARIO (compras de domicilio). Va separado del
+                        cobro al cliente de arriba para no mezclar los dos flujos. */}
+                    {mostrarPagoDomiciliario && (
+                      <div className="mt-3 pt-3 border-t border-violet-200">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-violet-600 m-0 mb-1.5">
+                          Pago al domiciliario
+                        </p>
+                        {domiciliarioPagado ? (
+                          <span
+                            className={`inline-flex items-center gap-1.5 text-[11px] rounded-full font-semibold border py-1 px-2.5 ${
+                              ventaAnulada
+                                ? "bg-slate-100 text-slate-600 border-slate-200"
+                                : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            }`}
+                          >
+                            <CircleCheckBig size={13} aria-hidden="true" />
+                            Domicilio pagado al domiciliario
+                          </span>
+                        ) : pagoDomiciliario > 0 ? (
+                          <span className="inline-flex items-center gap-1.5 text-[11px] rounded-full font-semibold border py-1 px-2.5 bg-amber-50 text-amber-700 border-amber-200">
+                            <Motorbike size={13} aria-hidden="true" />
+                            Pagado en parte al domiciliario
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 text-[11px] rounded-full font-semibold border py-1 px-2.5 bg-white text-slate-500 border-slate-200">
+                            <Motorbike size={13} aria-hidden="true" />
+                            Domicilio sin pagar al domiciliario
+                          </span>
+                        )}
+                        <p className="text-[11px] text-slate-600 m-0 mt-1.5 tabular-nums">
+                          Pagado: ${pagoDomiciliario.toLocaleString("es-CO")}
+                          {!domiciliarioPagado && pendienteDomiciliario > 0 && (
+                            <>
+                              {" "}
+                              · Falta: $
+                              {pendienteDomiciliario.toLocaleString("es-CO")}
+                            </>
+                          )}
+                        </p>
+                        {ventaAnulada && pagoDomiciliario > 0 && (
+                          <p className="text-[11px] text-slate-400 m-0 mt-1">
+                            La venta está anulada, pero la compra del domicilio no se
+                            anula.
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

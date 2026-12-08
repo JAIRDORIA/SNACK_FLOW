@@ -202,6 +202,7 @@ src/components/
 │
 ├── RequireCortes.jsx     # Guarda: exige que exista al menos un corte (si no, -> /primer-corte)
 ├── RutaAdminPrincipal.jsx# Guarda: solo el usuario admin principal (id === 1)
+├── ErrorBoundary.jsx     # Barrera de errores de render (evita la pantalla en blanco)
 │
 ├── Toast.jsx             # Notificaciones tipo toast
 │
@@ -215,10 +216,17 @@ src/components/
 │
 ├── nuevaVentaModal.jsx       # Modal: crear venta (incluye combos)
 ├── EditarVentaModal.jsx      # Modal: editar venta
-├── NuevoAbonoModal.jsx       # Modal: registrar abono a venta
+├── NuevoAbonoModal.jsx       # Modal: registrar abono a venta (prop `ventaFija`:
+│                             #   venta precargada, usada desde el detalle de venta)
 ├── nuevoprestamomodal.jsx    # Modal: nuevo préstamo
 └── Pagarprestamomodal.jsx    # Modal: pagar/abonar préstamo
 ```
+
+**`NuevoAbonoModal` — dos modos:** con búsqueda (módulo Abonos) o con
+`ventaFija` (detalle de venta en `Ventas.jsx`), que omite cliente/selector y
+precarga `productos_pendiente` y `domicilio_pendiente`. `capaClase` permite
+apilarlo (`z-[80]`) sobre el detalle (`z-[70]`). El abono exige corte abierto y
+se registra con la fecha de hoy en `America/Bogota`.
 
 **Flujo del `Layout`:** `layout.jsx` renderiza `Sidebar` + `Header` y, en el `<main>`, un
 `<Outlet/>` donde React Router inyecta la página activa (`Dashboard`, `Ventas`, etc.).
@@ -273,10 +281,17 @@ src/pages/
 
 ```
 src/hooks/
-└── useInactivityTimer.js   # Cierra sesión tras N minutos sin actividad (eventos del navegador)
+├── useInactivityTimer.js   # Cierra sesión tras N minutos sin actividad (eventos del navegador)
+└── useViewportHeight.js    # Publica --app-vv-height / --app-kb-offset (alto real del viewport y teclado)
 ```
 
-Se usa dentro de `RutaProtegida` (en `App.jsx`), por lo que aplica a toda la app protegida.
+`useInactivityTimer` se usa dentro de `RutaProtegida` (en `App.jsx`), por lo que aplica a toda la app protegida.
+
+`useViewportHeight` se monta una vez en `App.jsx` y alimenta a `index.css`:
+`.app-shell` y `.modal-card` calculan su alto con `--app-vv-height` (en vez de
+`vh`/`dvh`, que fallan en Safari viejo y con el teclado) y `.modal-card` suma
+`margin-bottom: --app-kb-offset` para que el pie del modal quede visible con el
+teclado abierto en iOS.
 
 ---
 

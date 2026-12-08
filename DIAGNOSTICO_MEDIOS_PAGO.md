@@ -51,6 +51,31 @@
   `usuario_id` está hardcodeado en `1` (línea 94).
   Se envía vía `crearAbono` (`useAbonosModuleStore.js:28–31`).
 
+**Actualizado 2026-12-08 — el control ya NO es un `<select>` de tres opciones y
+hay un segundo punto de entrada:**
+
+- El selector es `MedioPagoSelector` (`Efectivo / Transferencia` + cuenta cuando
+  es transferencia), con los helpers `medioPagoValido` y `payloadMedioPago`. El
+  payload real es
+  `{ venta_id, corte_id, fecha, monto, es_domicilio, medio_pago, medio_pago_id?, observacion? }`;
+  `usuario_id` lo toma el backend de `g.usuario`, no se envía.
+- `fecha` se calcula como **hoy en `America/Bogota`** (`DD/MM/YYYY`); antes se
+  usaba la fecha UTC (se adelantaba un día desde las 19:00 locales).
+- **Nuevo punto de entrada:** el footer del modal de detalle de venta
+  (`src/pages/Ventas/Ventas.jsx`) tiene un botón **Pagar / Abonar** que abre
+  este mismo modal con `ventaFija` (venta precargada, sin búsqueda de cliente,
+  montos de productos y domicilio precargados) y `capaClase="z-[80]"`.
+- Sin corte abierto (`balance.corte_id` nulo; `/cortes/balance` responde 404) el
+  modal muestra un aviso y deshabilita el botón en lugar de fallar.
+- **Ningún medio de pago viene preseleccionado** (estado `{ medio_pago: '',
+  medio_pago_id: null }`, igual que en Nueva venta): el cajero debe elegir
+  Efectivo o Transferencia para productos y para domicilio. Con monto > 0 y sin
+  medio, el registro se bloquea con "Debes seleccionar un medio de pago"
+  (`medioPagoValido` devuelve `false` cuando `medio_pago` está vacío).
+- **El domicilio hereda el medio de productos:** al elegir (o cambiar) el medio
+  de pago de los productos se copia el mismo valor —método y cuenta— al bloque
+  de domicilio; el usuario puede cambiarlo después si cobra distinto.
+
 ### c) Editar abono — **no existe**
 
 - `src/api/abonos_api.js` solo expone `GET /abonos/`, `POST /abonos/` y

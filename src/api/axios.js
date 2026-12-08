@@ -1,7 +1,13 @@
 import axios from "axios";
 
+// Tiempo máximo por petición. Sin esto, una red móvil que se cuelga (o el
+// backend arrancando en frío) deja la pantalla en estado de carga para siempre.
+// 45 s deja margen al cold start y corta los cuelgues reales.
+const TIMEOUT_MS = 45000;
+
 const api = axios.create({
     baseURL: import.meta.env.VITE_API_URL || 'http://127.0.0.1:4000',
+    timeout: TIMEOUT_MS,
     headers: {
         "Content-Type": "application/json"
     }

@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react'
-import { X, Search, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react'
+import { useState, useEffect } from 'react'
+import { X, Loader2, AlertCircle, CheckCircle2, Info } from 'lucide-react'
 import api from '@/api/axios'
 import useAbonosModuleStore from '@/store/useAbonosModuleStore'
 import useBalanceStore from '@/store/useBalanceStore'
@@ -9,17 +9,58 @@ import MedioPagoSelector, {
   payloadMedioPago,
 } from '@/components/MedioPagoSelector'
 
-export default function NuevoAbonoModal({ open, onClose, onAbonoCreado }) {
+// Fecha de HOY en hora Colombia, en el formato que espera el backend
+// (DD/MM/YYYY). No se usa la fecha UTC: después de las 19:00 la fecha UTC ya es
+// la del día siguiente y el abono quedaría registrado en el día equivocado.
+const fechaHoyColombia = () => {
+  const iso = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Bogota',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date()) // YYYY-MM-DD
+  const [anio, mes, dia] = iso.split('-')
+  return `${dia}/${mes}/${anio}`
+}
+
+// Ningún medio de pago viene preseleccionado: el cajero debe elegirlo antes de
+// registrar (evita cobros por omisión en efectivo). `''` es el valor "sin
+// elegir" que entiende `MedioPagoSelector` / `medioPagoValido`.
+const medioVacio = () => ({ medio_pago: '', medio_pago_id: null })
+
+/**
+ * Registro de abonos.
+ *
+ * Props:
+ * @param {boolean} open
+ * @param {() => void} onClose
+ * @param {() => void} onAbonoCreado
+ * @param {object|null} ventaFija  Venta ya conocida (se abre desde el detalle de
+ *   una venta): se omite la búsqueda de cliente y el selector de venta, y se
+ *   precargan los pendientes de productos y domicilio. Campos usados:
+ *   `id_venta`, `nombre_cliente`, `total`, `saldo_pendiente`,
+ *   `valor_domicilio`, `productos_pendiente`, `domicilio_pendiente`.
+ * @param {string} capaClase  Clase de z-index del overlay, para poder apilar el
+ *   modal sobre otro (ej. `z-[80]` desde el detalle de venta).
+ */
+export default function NuevoAbonoModal({
+  open,
+  onClose,
+  onAbonoCreado,
+  ventaFija = null,
+  capaClase = 'z-50',
+}) {
+  const modoVentaFija = Boolean(ventaFija)
   const [clientes, setClientes] = useState([])
   const [busquedaCliente, setBusquedaCliente] = useState('')
   const [clienteSeleccionado, setClienteSeleccionado] = useState(null)
   const [ventasCliente, setVentasCliente] = useState([])
   const [ventaSeleccionada, setVentaSeleccionada] = useState(null)
   const [monto, setMonto] = useState(0)
-  const [medioPago, setMedioPago] = useState({ medio_pago: 'efectivo', medio_pago_id: null })
+  const [medioPago, setMedioPago] = useState(medioVacio())
   // Pago del domicilio: monto y medio independientes de los productos.
   const [montoDomicilio, setMontoDomicilio] = useState(0)
-  const [medioPagoDomicilio, setMedioPagoDomicilio] = useState({ medio_pago: 'efectivo', medio_pago_id: null })
+  const [medioPagoDomicilio, setMedioPagoDomicilio] = useState(medioVacio())
   const [observacion, setObservacion] = useState('')
   const [cargandoVentas, setCargandoVentas] = useState(false)
   const [enviando, setEnviando] = useState(false)
@@ -30,16 +71,18 @@ export default function NuevoAbonoModal({ open, onClose, onAbonoCreado }) {
   // Aviso cuando el abono de productos ya se registró y falló el del domicilio.
   const [avisoParcial, setAvisoParcial] = useState('')
   const [exito, setExito] = useState(false)
+  // Se pone en true cuando ya se consultó /cortes/balance (con o sin corte
+  // abierto): sin corte abierto el backend responde 404 y `balance` sigue null.
+  const [corteListo, setCorteListo] = useState(false)
 
   const { crearAbono } =useAbonosModuleStore()
   const { balance, fetchBalance,fetchResumenFuturo,resumenFuturo } = useBalanceStore()
 
   // Al abrir/cerrar el modal: ya no carga 200 clientes de una vez
 useEffect(() => {
-  if (open) {
-    if (!balance) fetchBalance()
-    if (!resumenFuturo) fetchResumenFuturo()
-  } else {
+  let vivo = true
+
+  if (!open) {
     setBusquedaCliente('')
     setClienteSeleccionado(null)
     setClientes([])
@@ -47,16 +90,46 @@ useEffect(() => {
     setVentaSeleccionada(null)
     setMonto(0)
     setMontoDomicilio(0)
-    setMedioPago({ medio_pago: 'efectivo', medio_pago_id: null })
-    setMedioPagoDomicilio({ medio_pago: 'efectivo', medio_pago_id: null })
+    setMedioPago(medioVacio())
+    setMedioPagoDomicilio(medioVacio())
     setObservacion('')
     setError('')
     setErrorMedioPago('')
     setErrorMedioPagoDomicilio('')
     setAvisoParcial('')
     setExito(false)
+    setCorteListo(false)
+    return () => { vivo = false }
   }
-}, [open])
+
+  // Venta ya conocida (detalle de venta): se precargan los pendientes de
+  // productos y domicilio. Bajar el monto lo convierte en abono parcial.
+  if (modoVentaFija) {
+    setVentaSeleccionada(ventaFija)
+    setMonto(Number(ventaFija.productos_pendiente) || 0)
+    setMontoDomicilio(Number(ventaFija.domicilio_pendiente) || 0)
+    setMedioPago(medioVacio())
+    setMedioPagoDomicilio(medioVacio())
+    setError('')
+    setErrorMedioPago('')
+    setErrorMedioPagoDomicilio('')
+    setAvisoParcial('')
+    setExito(false)
+  } else if (!resumenFuturo) {
+    // El resumen del corte futuro solo se usa en el flujo con búsqueda.
+    fetchResumenFuturo()
+  }
+
+  setCorteListo(false)
+  const cargarCorte = async () => {
+    if (!balance) await fetchBalance()
+    if (vivo) setCorteListo(true)
+  }
+  cargarCorte()
+
+  return () => { vivo = false }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+}, [open, modoVentaFija])
 
 // Busqueda de clientes en el backend, con debounce
 useEffect(() => {
@@ -88,9 +161,31 @@ useEffect(() => {
   const mensajeDeError = (err, fallback) =>
     err.response?.data?.mensaje || err.response?.data?.error || fallback
 
+  // Sin corte abierto no se puede registrar el abono (el backend exige
+  // `corte_id`). Solo se avisa cuando la consulta de balance ya respondió.
+  const sinCorteAbierto = corteListo && !balance?.corte_id
+
   // Tras un fallo parcial se recargan las ventas del cliente para reflejar el
   // abono que sí quedó registrado y dejar el domicilio pendiente para reintentar.
   const recargarVenta = async (idVenta) => {
+    // Modo venta fija: no hay cliente seleccionado; se relee el detalle.
+    if (modoVentaFija) {
+      try {
+        const res = await api.get(`/ventas/${idVenta}/detalle`)
+        const actual = {
+          ...res.data,
+          id_venta: res.data?.id ?? ventaFija.id_venta,
+        }
+        setVentaSeleccionada(actual)
+        setMonto(0)
+        setMontoDomicilio(Number(actual.domicilio_pendiente) || 0)
+        return actual
+      } catch {
+        setMonto(0)
+        return null
+      }
+    }
+
     if (!clienteSeleccionado) return null
     try {
       const res = await api.get(`/ventas/?cliente_id=${clienteSeleccionado.ID_Cliente}&limite=50`)
@@ -127,7 +222,7 @@ useEffect(() => {
     )
     console.log('primera venta:', pendientes[0])
     setVentasCliente(pendientes)
-  } catch (err) {
+  } catch {
     setError('Error al cargar ventas del cliente')
     setVentasCliente([])
   } finally {
@@ -152,15 +247,32 @@ useEffect(() => {
       setError(`El pago del domicilio no puede superar el domicilio pendiente ($${domicilioPendiente.toLocaleString('es-CO')})`)
       return
     }
-    // Transferencia sin cuenta: se valida por cada medio de pago.
-    let hayErrorMedio = false
-    if (montoProductos > 0 && !medioPagoValido(medioPago)) {
-      setErrorMedioPago('Selecciona la cuenta de transferencia')
-      hayErrorMedio = true
+    // El backend exige un corte para registrar el abono.
+    if (!balance?.corte_id) {
+      setError('No hay un corte abierto. Abre un corte para poder registrar el pago.')
+      return
     }
-    if (montoDom > 0 && !medioPagoValido(medioPagoDomicilio)) {
-      setErrorMedioPagoDomicilio('Selecciona la cuenta de transferencia')
-      hayErrorMedio = true
+    // Medio de pago por concepto: ninguno viene preseleccionado, así que se
+    // exige elegirlo; si es transferencia, además su cuenta.
+    const errorMedio = (value) => {
+      if (!value?.medio_pago) return 'Debes seleccionar un medio de pago'
+      if (!medioPagoValido(value)) return 'Selecciona la cuenta de transferencia'
+      return ''
+    }
+    let hayErrorMedio = false
+    if (montoProductos > 0) {
+      const msg = errorMedio(medioPago)
+      if (msg) {
+        setErrorMedioPago(msg)
+        hayErrorMedio = true
+      }
+    }
+    if (montoDom > 0) {
+      const msg = errorMedio(medioPagoDomicilio)
+      if (msg) {
+        setErrorMedioPagoDomicilio(msg)
+        hayErrorMedio = true
+      }
     }
     if (hayErrorMedio) return
 
@@ -173,7 +285,8 @@ useEffect(() => {
     const base = {
       venta_id: ventaSeleccionada.id_venta,
       corte_id: balance.corte_id,
-      fecha: new Date().toISOString().slice(0, 10).split('-').reverse().join('/'),
+      // Fecha de hoy en Colombia (el backend espera DD/MM/YYYY).
+      fecha: fechaHoyColombia(),
       observacion: observacion || undefined,
     }
 
@@ -228,18 +341,22 @@ useEffect(() => {
   if (!open) return null
 
   return (
-    <div  className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+    <div  className={`fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 ${capaClase}`}>
       <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl modal-card">
         <div  className="flex items-center justify-between shrink-0 border-b border-gray-100 bg-indigo-50 py-4 px-6">
-          <h2 className="text-lg font-bold text-slate-800">Nuevo Abono</h2>
+          <h2 className="text-lg font-bold text-slate-800">
+            {modoVentaFija
+              ? `Pagar venta #${String(ventaFija.id_venta).padStart(3, '0')}`
+              : 'Nuevo Abono'}
+          </h2>
           <button onClick={onClose} className="w-8 h-8 rounded-xl flex items-center justify-center hover:bg-slate-200" aria-label="Cerrar">
             <X size={20} color="#64748b" />
           </button>
         </div>
 
         <div  className="modal-body flex flex-col gap-6 p-6">
-          {/* Buscar cliente */}
-          {!clienteSeleccionado ? (
+          {/* Buscar cliente (solo en el flujo con búsqueda) */}
+          {!clienteSeleccionado && !modoVentaFija ? (
             <div>
               <label    className="text-sm font-semibold text-slate-700 block mb-1">Buscar cliente</label>
               <input
@@ -272,16 +389,26 @@ useEffect(() => {
             </div>
           ) : (
             <div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-slate-700">
-                  Cliente: <strong>{clienteSeleccionado.Cli_Nombre}</strong>
-                </span>
-                <button onClick={() => setClienteSeleccionado(null)} className="text-indigo-600 text-xs hover:underline">
-                  Cambiar
-                </button>
-              </div>
+              {modoVentaFija ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium text-slate-700">
+                    Venta{' '}
+                    <strong>#{String(ventaFija.id_venta).padStart(3, '0')}</strong>
+                    {' · '}Cliente: <strong>{ventaFija.nombre_cliente}</strong>
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium text-slate-700">
+                    Cliente: <strong>{clienteSeleccionado.Cli_Nombre}</strong>
+                  </span>
+                  <button onClick={() => setClienteSeleccionado(null)} className="text-indigo-600 text-xs hover:underline">
+                    Cambiar
+                  </button>
+                </div>
+              )}
 
-              {cargandoVentas ? (
+              {!modoVentaFija && (cargandoVentas ? (
                 <div  className="flex justify-center pt-4 pb-4">
                   <Loader2 size={20} className="animate-spin text-indigo-500" />
                 </div>
@@ -319,7 +446,7 @@ useEffect(() => {
                     ))}
                   </select>
                 </div>
-              )}
+              ))}
 
               {ventaSeleccionada && (
                 <div className="bg-indigo-50 rounded-xl space-y-3 mt-4 p-4">
@@ -373,6 +500,11 @@ useEffect(() => {
                       onChange={(value) => {
                         setMedioPago(value)
                         if (errorMedioPago) setErrorMedioPago('')
+                        // El domicilio hereda el medio de pago de los productos
+                        // (mismo método y misma cuenta). El usuario puede
+                        // cambiarlo después si lo cobra distinto.
+                        setMedioPagoDomicilio(value)
+                        if (errorMedioPagoDomicilio) setErrorMedioPagoDomicilio('')
                       }}
                       disabled={enviando}
                       error={errorMedioPago}
@@ -433,6 +565,12 @@ useEffect(() => {
               <AlertCircle size={16} /> {error}
             </div>
           )}
+          {sinCorteAbierto && (
+            <div role="alert" className="flex items-start gap-2 text-sm text-amber-700 bg-amber-50 border border-amber-200 p-3 rounded-lg">
+              <Info size={16} className="mt-0.5 shrink-0" />
+              No hay un corte abierto. Abre un corte para poder registrar el pago.
+            </div>
+          )}
           {avisoParcial && (
             <div role="status" className="flex items-start gap-2 text-sm text-amber-700 bg-amber-50 border border-amber-200 p-3 rounded-lg">
               <AlertCircle size={16} className="mt-0.5 shrink-0" /> {avisoParcial}
@@ -450,11 +588,11 @@ useEffect(() => {
             className="px-5 py-2 border border-slate-200 rounded-xl text-sm font-medium text-slate-600 bg-white hover:bg-slate-50">
             Cancelar
           </button>
-          <button onClick={handleSubmit} disabled={!ventaSeleccionada || enviando || (Number(monto) <= 0 && Number(montoDomicilio) <= 0)}
+          <button onClick={handleSubmit} disabled={!ventaSeleccionada || enviando || sinCorteAbierto || (Number(monto) <= 0 && Number(montoDomicilio) <= 0)}
 
             className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-sm font-semibold shadow-md disabled:opacity-50 py-2 px-6">
             {enviando ? <Loader2 size={16} className="animate-spin" /> : null}
-            Registrar Abono
+            {modoVentaFija ? 'Registrar pago' : 'Registrar Abono'}
           </button>
         </div>
       </div>

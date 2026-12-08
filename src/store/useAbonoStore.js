@@ -38,6 +38,14 @@ const useAbonosStore = create((set, get) => ({
   // Obtiene el medio de pago para una venta (o 'sin_pago' si aún no se ha cargado)
   getMedioPago: (ventaId) => {
     return get().medioPagoPorVenta[ventaId] || 'sin_pago'
+  },
+
+  // Borra la entrada de una venta para forzar su recarga: tras registrar un
+  // abono el medio de pago mostrado en la tabla puede haber cambiado (la venta
+  // pasó de 'sin_pago' a efectivo/transferencia).
+  invalidarVenta: (ventaId) => {
+    const { [ventaId]: _omitido, ...resto } = get().medioPagoPorVenta
+    set({ medioPagoPorVenta: resto })
   }
 }))
 

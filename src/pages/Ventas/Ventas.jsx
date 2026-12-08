@@ -16,6 +16,7 @@ import {
   ChevronDown,
   Info,
   DollarSign,
+  Banknote,
   Clock3,
   ShoppingBag,
   PanelBottom,
@@ -27,6 +28,7 @@ import {
 } from "lucide-react";
 import useVentasStore from "@/store/useVentasStore";
 import NuevaVentaModal from "@/components/nuevaVentaModal";
+import NuevoAbonoModal from "@/components/NuevoAbonoModal";
 import {
   getVentaDetalle,
   getVentaComprobante,
@@ -166,12 +168,14 @@ export default function Ventas() {
 
   const [detalleVenta, setDetalleVenta] = useState(null);
   const [cargandoDetalle, setCargandoDetalle] = useState(false);
+  // Venta que se está cobrando: abre NuevoAbonoModal en modo `ventaFija`
+  // (modal de detalle → "Pagar / Abonar").
+  const [pagoVenta, setPagoVenta] = useState(null);
   // Nombres de productos para mostrar la composición de los combos
   // personalizados en el detalle (se piden una sola vez por sesión).
   const productosRef = useRef({});
   const [busqueda, setBusqueda] = useState("");
   const [busquedaInput, setBusquedaInput] = useState(busqueda);
-  const [modalOpen, setModalOpen] = useState(false);
   const [eliminarId, setEliminarId] = useState(null);
   const [anulando, setAnulando] = useState(false);
   const [comprobante, setComprobante] = useState(null);
@@ -180,10 +184,9 @@ export default function Ventas() {
   const [panelFiltro, setPanelFiltro] = useState(false);
   const filtroRef = useRef(null);
   const [modalNuevaVenta, setModalNuevaVenta] = useState(false);
-  const { cargarAbonos, getMedioPago } = useAbonosStore();
+  const { cargarAbonos, getMedioPago, invalidarVenta } = useAbonosStore();
   const { balance } = useDashboardStore();
   const [editarModalOpen, setEditarModalOpen] = useState(false);
-  const [ventaAEditar, setVentaAEditar] = useState(null);
   const { cargarVenta } = useEditarVentaStore();
   const [entregarId, setEntregarId] = useState(null);
   // Venta cuyo domicilio se va a pagar al domiciliario (abre ModalCompra en categoría Domicilio).
@@ -227,6 +230,19 @@ export default function Ventas() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [modalPorConfirmarOpen]);
+
+  // Cerrar el detalle de venta con Escape. Se ignora si hay un modal encima
+  // (pago, comprobante o confirmar entrega) para no cerrar el de abajo.
+  useEffect(() => {
+    if (!detalleVenta) return;
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      if (pagoVenta || mostrarComprobante || entregarId) return;
+      setDetalleVenta(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [detalleVenta, pagoVenta, mostrarComprobante, entregarId]);
 
   // Carga inicial + refresco cada 30 s (silencioso, sin spinner).
   // Se pausa con la pestaña oculta para no gastar peticiones.
@@ -466,6 +482,9 @@ export default function Ventas() {
       fetchVentas(pagina, 20, balance?.corte_id, busqueda, { silent: true });
       cargarIngresosCorte(); // refrescar el KPI de ingresos del corte
       fetchPorConfirmar({ silent: true }); // refrescar aviso de cocina
+      // Si el detalle de esa venta está abierto, se refresca para que el chip
+      // de estado pase a "Entregada" y desaparezca el botón Entregar.
+      if (detalleVenta && String(detalleVenta.id) === String(id)) verDetalle(id);
       setEntregarId(null);
     } catch (err) {
       console.error("Error al entregar venta", err);
@@ -548,6 +567,33 @@ export default function Ventas() {
         </div>
       </div>
     );
+
+  // ── Pago AL DOMICILIARIO (compras categoria='domicilio') ──
+  // Ojo con los dos flujos del domicilio: `domicilio_pagado/pendiente` es lo que
+  // paga el CLIENTE por el domicilio; `*_compra` es lo que se le paga al
+  // domiciliario. Aquí se muestra el segundo.
+  const valorDomicilioDetalle = Number(detalleVenta?.valor_domicilio) || 0;
+  const pagoDomiciliario =
+    detalleVenta?.domicilio_pagado_compra != null
+      ? Number(detalleVenta.domicilio_pagado_compra) || 0
+      : null;
+  const pendienteDomiciliario =
+    detalleVenta?.domicilio_pendiente_compra != null
+      ? Math.max(0, Number(detalleVenta.domicilio_pendiente_compra) || 0)
+      : 0;
+  // `domicilio_compra_completa` (backend) es la fuente de verdad; si no viniera
+  // (API vieja) se deduce de los montos con 1 centavo de tolerancia.
+  const domiciliarioPagado =
+    detalleVenta?.domicilio_compra_completa === true ||
+    (pagoDomiciliario != null &&
+      valorDomicilioDetalle > 0 &&
+      pagoDomiciliario + 0.01 >= valorDomicilioDetalle);
+  const ventaAnulada = detalleVenta?.estado === "anulada";
+  // Sin los montos del pago al domiciliario no se afirma nada: no se pinta.
+  const mostrarPagoDomiciliario =
+    Boolean(detalleVenta) &&
+    valorDomicilioDetalle > 0 &&
+    pagoDomiciliario != null;
 
   return (
     <div className="flex-1 bg-gray-50 p-8">
@@ -973,9 +1019,14 @@ export default function Ventas() {
                             title="Ver detalle"
                             aria-label={`Ver detalle de la venta ${v.id_venta}`}
                             onClick={() => verDetalle(v.id_venta)}
-                            className="w-8 h-8 rounded-lg flex items-center justify-center bg-white border border-slate-200 text-slate-500 transition-all hover:bg-indigo-600 hover:border-indigo-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 cursor-pointer"
+                            disabled={cargandoDetalle}
+                            className="w-8 h-8 rounded-lg flex items-center justify-center bg-white border border-slate-200 text-slate-500 transition-all hover:bg-indigo-600 hover:border-indigo-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 cursor-pointer disabled:opacity-50 disabled:cursor-progress"
                           >
-                            <Info size={15} />
+                            {cargandoDetalle ? (
+                              <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Info size={15} aria-hidden="true" />
+                            )}
                           </button>
                           {v.estado === "pendiente" && (
                             <button
@@ -1192,13 +1243,29 @@ export default function Ventas() {
                         </span>
                       )}
                     </div>
-                    <button
-                      onClick={() => setEntregarId(p.id)}
-                      className="text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors py-1.5 px-3"
-                      style={{ cursor: "pointer" }}
-                    >
-                      Confirmar
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        title="Ver detalle"
+                        aria-label={`Ver detalle de la venta ${p.id}`}
+                        onClick={() => verDetalle(p.id)}
+                        disabled={cargandoDetalle}
+                        className="w-8 h-8 rounded-lg flex items-center justify-center bg-white border border-slate-200 text-slate-500 transition-all hover:bg-indigo-600 hover:border-indigo-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 cursor-pointer disabled:opacity-50 disabled:cursor-progress"
+                      >
+                        {cargandoDetalle ? (
+                          <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Info size={15} aria-hidden="true" />
+                        )}
+                      </button>
+                      <button
+                        onClick={() => setEntregarId(p.id)}
+                        className="text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors py-1.5 px-3"
+                        style={{ cursor: "pointer" }}
+                      >
+                        Confirmar
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -1208,10 +1275,11 @@ export default function Ventas() {
       )}
 
       {/* Modal confirmar entregar */}
+      {/* z-[85]: se abre también desde el detalle de venta (z-[70]). */}
       {entregarId && (
         <div
 
-          className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-[60] p-4"
+          className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-[85] p-4"
         >
           <div
 
@@ -1266,53 +1334,79 @@ export default function Ventas() {
       )}
 
       {/* ═══ MODAL DETALLE VENTA ═══ */}
+      {/* z-[70]: se abre también desde el listado "por confirmar" (z-[55]) y
+          debe quedar por encima; el comprobante (z-[75]) y el abono (z-[80]) van
+          encima de este. */}
       {detalleVenta && (
         <div
 
-          className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-1"
+          className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-[70] p-3 sm:p-4"
         >
-          <div className="bg-white rounded-2xl w-full max-w-4xl shadow-2xl modal-card">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="detalle-venta-titulo"
+            className="bg-white rounded-2xl w-full max-w-4xl shadow-2xl modal-card"
+          >
             {/* header */}
-            <div
-
-              className="flex items-center justify-between shrink-0 border-b border-slate-100 py-1.5 px-2"
-            >
-              <div>
-                <p className="font-bold text-xl text-slate-800">
-                  Detalle de Venta{" "}
-                  <span className="text-indigo-600">
-                    #{String(detalleVenta.id).padStart(3, "0")}
-                  </span>
-                </p>
-                <p
-
-                  className="text-sm text-slate-500 mt-1"
+            <header className="shrink-0 border-b border-slate-200 bg-indigo-50/70 px-5 py-4">
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  {/* Título real del diálogo: el h2 agrupa el rótulo, el número
+                      y el estado, así el lector de pantalla anuncia
+                      "Detalle de venta #007 Entregada". */}
+                  <h2 id="detalle-venta-titulo" className="m-0">
+                    <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                      Detalle de venta
+                    </span>
+                    <span className="mt-1 flex flex-wrap items-center gap-2.5">
+                      <span className="text-2xl font-bold text-slate-800 tabular-nums">
+                        #{String(detalleVenta.id).padStart(3, "0")}
+                      </span>
+                      <span
+                        className="inline-flex items-center gap-1.5 text-[11px] rounded-full font-semibold border py-1 px-2.5"
+                        style={{
+                          background: ESTADOS_CONFIG[detalleVenta.estado]?.bg,
+                          color: ESTADOS_CONFIG[detalleVenta.estado]?.color,
+                          borderColor: ESTADOS_CONFIG[detalleVenta.estado]?.border,
+                        }}
+                      >
+                        {ESTADOS_CONFIG[detalleVenta.estado]?.icon}
+                        {ESTADOS_CONFIG[detalleVenta.estado]?.label}
+                      </span>
+                    </span>
+                  </h2>
+                  <p className="text-sm text-slate-600 m-0 mt-1 truncate">
+                    <strong className="font-semibold text-slate-800">
+                      {capitalizarNombre(detalleVenta.nombre_cliente)}
+                    </strong>
+                    {detalleVenta.direccion_entrega && (
+                      <>
+                        <span className="text-slate-300 mx-1.5">·</span>
+                        <span className="text-slate-500">
+                          {detalleVenta.direccion_entrega}
+                        </span>
+                      </>
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDetalleVenta(null)}
+                  aria-label="Cerrar detalle de venta"
+                  className="shrink-0 min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-slate-500 hover:bg-white hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors"
                 >
-                  Cliente:{" "}
-                  <strong className="text-slate-700">
-                    {detalleVenta.nombre_cliente}
-                  </strong>
-                </p>
+                  <X size={20} aria-hidden="true" />
+                </button>
               </div>
-              <button
-                onClick={() => setDetalleVenta(null)}
-                className="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-slate-100 transition-colors"
-                style={{
-                  border: "none",
-                  background: "transparent",
-                  cursor: "pointer",
-                }}
-              >
-                <X size={20} color="#64748b" />
-              </button>
-            </div>
+            </header>
 
             <div
 
-              className="modal-body flex flex-col gap-8 p-2.5"
+              className="modal-body flex flex-col gap-6 p-5"
             >
               {/* info general */}
-              <div className="grid grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 {[
                   {
                     label: "Total",
@@ -1337,11 +1431,11 @@ export default function Ventas() {
                 ].map((item, i) => (
                   <div
                     key={i}
-                    className="rounded-2xl text-center border border-slate-100 p-1.5"
+                    className="rounded-2xl text-center border border-slate-100 p-4"
                     style={{ background: item.bg }}
                   >
                     <p
-                      className="text-x font-semibold text-slate-500 uppercase tracking-wider mb-0.5"
+                      className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider m-0 mb-1"
 
                     >
                       {item.label}
@@ -1358,7 +1452,7 @@ export default function Ventas() {
 
               {/* Desglose productos / domicilio (solo si la venta tiene domicilio) */}
               {Number(detalleVenta.valor_domicilio) > 0 && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
                   <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
                     <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
                       Productos
@@ -1408,6 +1502,54 @@ export default function Ventas() {
                         </dd>
                       </div>
                     </dl>
+
+                    {/* Pago AL DOMICILIARIO (compras de domicilio). Va separado del
+                        cobro al cliente de arriba para no mezclar los dos flujos. */}
+                    {mostrarPagoDomiciliario && (
+                      <div className="mt-3 pt-3 border-t border-violet-200">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-violet-600 m-0 mb-1.5">
+                          Pago al domiciliario
+                        </p>
+                        {domiciliarioPagado ? (
+                          <span
+                            className={`inline-flex items-center gap-1.5 text-[11px] rounded-full font-semibold border py-1 px-2.5 ${
+                              ventaAnulada
+                                ? "bg-slate-100 text-slate-600 border-slate-200"
+                                : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            }`}
+                          >
+                            <CircleCheckBig size={13} aria-hidden="true" />
+                            Domicilio pagado al domiciliario
+                          </span>
+                        ) : pagoDomiciliario > 0 ? (
+                          <span className="inline-flex items-center gap-1.5 text-[11px] rounded-full font-semibold border py-1 px-2.5 bg-amber-50 text-amber-700 border-amber-200">
+                            <Motorbike size={13} aria-hidden="true" />
+                            Pagado en parte al domiciliario
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 text-[11px] rounded-full font-semibold border py-1 px-2.5 bg-white text-slate-500 border-slate-200">
+                            <Motorbike size={13} aria-hidden="true" />
+                            Domicilio sin pagar al domiciliario
+                          </span>
+                        )}
+                        <p className="text-[11px] text-slate-600 m-0 mt-1.5 tabular-nums">
+                          Pagado: ${pagoDomiciliario.toLocaleString("es-CO")}
+                          {!domiciliarioPagado && pendienteDomiciliario > 0 && (
+                            <>
+                              {" "}
+                              · Falta: $
+                              {pendienteDomiciliario.toLocaleString("es-CO")}
+                            </>
+                          )}
+                        </p>
+                        {ventaAnulada && pagoDomiciliario > 0 && (
+                          <p className="text-[11px] text-slate-400 m-0 mt-1">
+                            La venta está anulada, pero la compra del domicilio no se
+                            anula.
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -1425,18 +1567,21 @@ export default function Ventas() {
                   <table className="w-full border-collapse">
                     <thead className="bg-slate-50">
                       <tr>
+                        {/* Números a la derecha: se comparan mejor en vertical. */}
                         {[
-                          "Producto",
-                          "Cantidad",
-                          "Precio unit.",
-                          "Subtotal",
-                        ].map((h) => (
+                          { label: "Producto", align: "left" },
+                          { label: "Cantidad", align: "right" },
+                          { label: "Precio unit.", align: "right" },
+                          { label: "Subtotal", align: "right" },
+                        ].map((col) => (
                           <th
-                            key={h}
+                            key={col.label}
 
-                            className="text-left text-xs font-semibold text-slate-400 uppercase tracking-wider py-1 px-1.5"
+                            className={`text-xs font-semibold text-slate-400 uppercase tracking-wider py-2.5 px-3 ${
+                              col.align === "right" ? "text-right" : "text-left"
+                            }`}
                           >
-                            {h}
+                            {col.label}
                           </th>
                         ))}
                       </tr>
@@ -1447,7 +1592,7 @@ export default function Ventas() {
                           <td
                             colSpan={4}
 
-                            className="text-center text-slate-400 text-sm py-0 px-3"
+                            className="text-center text-slate-400 text-sm py-6 px-3"
                           >
                             Sin productos registrados
                           </td>
@@ -1456,11 +1601,11 @@ export default function Ventas() {
                         detalleVenta.detalle?.map((d, i) => (
                           <tr
                             key={i}
-                            className="border-t border-slate-50 hover:bg-slate-50/30 transition-colors"
+                            className="border-t border-slate-100 hover:bg-slate-50/60 transition-colors"
                           >
                             <td
 
-                              className="text-sm text-slate-700 font-medium py-1 px-1.5"
+                              className="text-sm text-slate-700 font-medium py-2.5 px-3"
                             >
                               <div className="flex items-center gap-2 flex-wrap">
                                 <span>{d.nombre_producto}</span>
@@ -1498,19 +1643,19 @@ export default function Ventas() {
                             </td>
                             <td
 
-                              className="text-sm text-slate-500 py-1 px-1.5"
+                              className="text-sm text-slate-500 text-right py-2.5 px-3"
                             >
                               {d.cantidad}
                             </td>
                             <td
 
-                              className="text-sm text-slate-500 py-1 px-1.5"
+                              className="text-sm text-slate-500 text-right py-2.5 px-3"
                             >
                               ${d.precio_unitario?.toLocaleString("es-CO")}
                             </td>
                             <td
 
-                              className="text-sm font-semibold text-slate-700 py-1 px-1.5"
+                              className="text-sm font-semibold text-slate-700 text-right py-2.5 px-3"
                             >
                               ${d.subtotal?.toLocaleString("es-CO")}
                             </td>
@@ -1535,17 +1680,22 @@ export default function Ventas() {
                   <table className="w-full border-collapse">
                     <thead className="bg-slate-50">
                       <tr>
-                        {["Fecha", "Monto", "Medio de pago", "Observación"].map(
-                          (h) => (
-                            <th
-                              key={h}
+                        {[
+                          { label: "Fecha", align: "left" },
+                          { label: "Monto", align: "right" },
+                          { label: "Medio de pago", align: "left" },
+                          { label: "Observación", align: "left" },
+                        ].map((col) => (
+                          <th
+                            key={col.label}
 
-                              className="text-left text-xs font-semibold text-slate-400 uppercase tracking-wider py-1 px-1.5"
-                            >
-                              {h}
-                            </th>
-                          ),
-                        )}
+                            className={`text-xs font-semibold text-slate-400 uppercase tracking-wider py-2.5 px-3 ${
+                              col.align === "right" ? "text-right" : "text-left"
+                            }`}
+                          >
+                            {col.label}
+                          </th>
+                        ))}
                       </tr>
                     </thead>
                     <tbody>
@@ -1553,7 +1703,7 @@ export default function Ventas() {
                         <tr>
                           <td
                             colSpan={4}
-                            className="text-center py-12 text-slate-400 text-sm"
+                            className="text-center py-8 text-slate-400 text-sm"
                           >
                             Sin abonos registrados
                           </td>
@@ -1562,18 +1712,18 @@ export default function Ventas() {
                         detalleVenta.abonos?.map((a) => (
                           <tr
                             key={a.id}
-                            className="border-t border-slate-50 hover:bg-slate-50/30 transition-colors"
+                            className="border-t border-slate-100 hover:bg-slate-50/60 transition-colors"
                           >
                             <td
 
-                              className="text-sm text-slate-500 py-1 px-2"
+                              className="text-sm text-slate-500 py-2.5 px-3"
                             >
                               {a.fecha}
                             </td>
                             <td
-                              className="text-sm font-semibold text-green-600 py-1 px-1.5"
+                              className="text-sm font-semibold text-green-600 text-right py-2.5 px-3"
                             >
-                              <div className="flex items-center gap-1.5 flex-wrap">
+                              <div className="flex items-center justify-end gap-1.5 flex-wrap">
                                 <span>${a.monto?.toLocaleString("es-CO")}</span>
                                 {a.es_domicilio && (
                                   <span className="inline-flex items-center text-[10px] rounded-full font-semibold bg-violet-50 text-violet-700 border border-violet-200 py-0.5 px-2">
@@ -1582,7 +1732,7 @@ export default function Ventas() {
                                 )}
                               </div>
                             </td>
-                            <td className="py-1 px-1.5">
+                            <td className="py-2.5 px-3">
                               <MedioPagoBadge
                                 medioPago={a.medio_pago}
                                 nombre={a.medio_pago_nombre}
@@ -1590,7 +1740,7 @@ export default function Ventas() {
                             </td>
                             <td
 
-                              className="text-sm text-slate-400 py-1 px-1.5"
+                              className="text-sm text-slate-400 py-2.5 px-3"
                             >
                               {a.observacion ?? "—"}
                             </td>
@@ -1603,58 +1753,91 @@ export default function Ventas() {
               </div>
             </div>
 
-            {/* footer */}
-            <div
-
-              className="border-t border-slate-100 bg-slate-50/50 flex justify-between items-center py-1 px-2"
-            >
-              <div className="flex items-center gap-4">
-                <span
-                  className="inline-flex items-center gap-2 text-xs rounded-full font-medium border py-1 px-1.5"
-                  style={{
-                    background: ESTADOS_CONFIG[detalleVenta.estado]?.bg,
-                    color: ESTADOS_CONFIG[detalleVenta.estado]?.color,
-                    borderColor: ESTADOS_CONFIG[detalleVenta.estado]?.border
-                  }}
-                >
-                  {ESTADOS_CONFIG[detalleVenta.estado]?.icon}
-                  {ESTADOS_CONFIG[detalleVenta.estado]?.label}
-                </span>
-                <span className="text-sm text-slate-400">
-                  Entrega: {formatearFechaColombia(detalleVenta.fecha_entrega)}
-                </span>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => verComprobante(detalleVenta.id)}
-                  disabled={cargandoComprobante}
-                  className="border border-indigo-200 rounded-xl text-sm font-medium text-indigo-600 bg-white hover:bg-indigo-50 transition-all flex items-center gap-2 py-1.5 px-3"
-                  style={{ cursor: "pointer" }}
-                >
-                  {cargandoComprobante ? (
-                    <span className="w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+            {/* footer: resumen a la izquierda, acciones a la derecha */}
+            <footer className="shrink-0 border-t border-slate-200 bg-slate-50/80 px-5 py-4 safe-bottom">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 min-w-0">
+                  {Number(detalleVenta.saldo_pendiente) > 0 ? (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-full py-1.5 px-3 tabular-nums">
+                      <Clock size={13} aria-hidden="true" />
+                      Saldo: $
+                      {Number(detalleVenta.saldo_pendiente).toLocaleString("es-CO")}
+                    </span>
                   ) : (
-                    <Receipt size={14} />
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full py-1.5 px-3">
+                      <CheckCircle2 size={13} aria-hidden="true" />
+                      Venta pagada
+                    </span>
                   )}
-                  {cargandoComprobante ? "Cargando..." : "Ver comprobante"}
-                </button>
-                <button
-                  onClick={() => setDetalleVenta(null)}
-                  className="border border-slate-200 rounded-xl text-sm font-medium text-slate-600 bg-white hover:bg-slate-50 transition-all py-1.5 px-3"
-                  style={{ cursor: "pointer" }}
-                >
-                  Cerrar
-                </button>
+                  <span className="text-xs text-slate-500 truncate">
+                    Entrega: {formatearFechaColombia(detalleVenta.fecha_entrega)}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2.5">
+                  {/* Entregar: misma regla que la tabla (solo pendientes).
+                      Reutiliza el modal de confirmación de entrega. */}
+                  {detalleVenta.estado === "pendiente" && (
+                    <button
+                      type="button"
+                      onClick={() => setEntregarId(detalleVenta.id)}
+                      className="inline-flex items-center justify-center gap-2 min-h-[44px] border border-emerald-200 rounded-xl text-sm font-semibold text-emerald-700 bg-white hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 transition-colors px-4"
+                      style={{ cursor: "pointer" }}
+                    >
+                      <CircleCheckBig size={16} aria-hidden="true" />
+                      Entregar
+                    </button>
+                  )}
+                  {/* Cobro: venta fija para NuevoAbonoModal (montos precargados). */}
+                  {detalleVenta.estado !== "anulada" &&
+                    Number(detalleVenta.saldo_pendiente) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPagoVenta({
+                            id_venta: detalleVenta.id,
+                            nombre_cliente: detalleVenta.nombre_cliente,
+                            total: detalleVenta.total,
+                            saldo_pendiente: detalleVenta.saldo_pendiente,
+                            valor_domicilio: detalleVenta.valor_domicilio,
+                            productos_pendiente: detalleVenta.productos_pendiente,
+                            domicilio_pendiente: detalleVenta.domicilio_pendiente,
+                            estado: detalleVenta.estado,
+                          })
+                        }
+                        className="inline-flex items-center justify-center gap-2 min-h-[44px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold transition-all shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 px-4"
+                        style={{ cursor: "pointer" }}
+                      >
+                        <Banknote size={16} aria-hidden="true" />
+                        Pagar / Abonar
+                      </button>
+                    )}
+                  <button
+                    type="button"
+                    onClick={() => verComprobante(detalleVenta.id)}
+                    disabled={cargandoComprobante}
+                    className="inline-flex items-center justify-center gap-2 min-h-[44px] border border-indigo-200 rounded-xl text-sm font-semibold text-indigo-600 bg-white hover:bg-indigo-50 disabled:opacity-60 disabled:cursor-progress focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 transition-colors px-4"
+                    style={{ cursor: "pointer" }}
+                  >
+                    {cargandoComprobante ? (
+                      <span className="w-4 h-4 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+                    ) : (
+                      <Receipt size={16} aria-hidden="true" />
+                    )}
+                    {cargandoComprobante ? "Cargando..." : "Ver comprobante"}
+                  </button>
+                </div>
               </div>
-            </div>
+            </footer>
           </div>
         </div>
       )}
       {/* Modal comprobante */}
+      {/* z-[75]: se abre desde el footer del detalle (z-[70]). */}
       {mostrarComprobante && comprobante && (
         <div
 
-          className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 no-print p-4"
+          className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-[75] no-print p-4"
         >
           <div className="bg-white rounded-2xl w-full max-w-3xl shadow-2xl modal-card print-container">
             {/* Header del comprobante */}
@@ -1959,18 +2142,46 @@ export default function Ventas() {
         open={modalNuevaVenta}
         onClose={() => setModalNuevaVenta(false)}
         onVentaCreada={() => {
-          fetchVentas(1, 20, balance?.corte_id);
+          // Refresco SILENCIOSO: con `fetchVentas` normal la página entra en
+          // estado de carga y se desmonta (incluido el modal), lo que en
+          // celulares con red lenta se ve como "se puso todo en blanco".
+          // El modal muestra "Venta registrada" 1 s y él mismo se cierra.
+          setBusqueda("");
+          setBusquedaInput("");
+          fetchVentas(1, 20, balance?.corte_id, "", { silent: true });
           cargarIngresosCorte(); // la venta puede traer abonos iniciales
-          setModalNuevaVenta(false);
         }}
       />
       <EditarVentaModal
         open={editarModalOpen}
         onClose={() => setEditarModalOpen(false)}
         onVentaEditada={() => {
-          fetchVentas(1, 20, balance?.corte_id);
+          // Mismo criterio que al crear: refresco silencioso para no desmontar
+          // la página mientras se pinta la tabla.
+          setBusqueda("");
+          setBusquedaInput("");
+          fetchVentas(1, 20, balance?.corte_id, "", { silent: true });
           cargarIngresosCorte(); // la edición puede alterar abonos/total
           setEditarModalOpen(false);
+        }}
+      />
+      {/* ═══ MODAL PAGAR / ABONAR (abierto desde el detalle de venta) ═══ */}
+      {/* Se apila por encima del detalle (z-[70]) con capaClase. */}
+      <NuevoAbonoModal
+        open={Boolean(pagoVenta)}
+        ventaFija={pagoVenta}
+        capaClase="z-[80]"
+        onClose={() => setPagoVenta(null)}
+        onAbonoCreado={() => {
+          const id = pagoVenta?.id_venta;
+          setPagoVenta(null);
+          // El medio de pago de la fila puede haber cambiado: se invalida la
+          // caché y fetchVentas la vuelve a pedir.
+          if (id != null) invalidarVenta(id);
+          // El detalle sigue abierto: se refresca con los abonos nuevos.
+          if (id != null) verDetalle(id);
+          fetchVentas(pagina, 20, balance?.corte_id, busqueda, { silent: true });
+          cargarIngresosCorte(); // el abono entra al corte
         }}
       />
     </div>

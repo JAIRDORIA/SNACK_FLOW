@@ -127,6 +127,13 @@ Marcar "Entregar" desde el panel de cocina **no** descuenta inventario ni cambia
 - **Medio de pago sin preselección:** el modal arranca con `{ medio_pago: '', medio_pago_id: null }` en productos y domicilio; el cajero debe elegir. Con monto > 0 y sin medio se bloquea con "Debes seleccionar un medio de pago" (`medioPagoValido` ya devuelve `false` para vacío, igual que en Nueva venta). Aplica también al modal del módulo Abonos (mismo componente).
 - **El domicilio hereda el medio de productos:** el `onChange` del selector de productos copia método y cuenta al selector de domicilio; luego el usuario puede cambiarlo.
 
+### Modal "Detalle de venta" (`Ventas.jsx`) — rediseño 2026-12-08
+- **Header:** rótulo "Detalle de venta" + `#NNN` en `h2` (el `h2` agrupa rótulo, número y chip de estado para que el diálogo tenga nombre accesible), chip de estado y segunda línea con cliente + dirección de entrega. La X de 44×44 es el único cierre visible.
+- **Footer (grande, `px-5 py-4`, `safe-bottom`):** a la izquierda chip de saldo (`Saldo: $X` / `Venta pagada`) y la fecha de entrega; a la derecha las acciones con `min-h-[44px]` y `gap-2.5`: **Entregar** (solo `pendiente`, outlined emerald → abre el modal de confirmación), **Pagar / Abonar** (filled emerald, solo si hay saldo y no está anulada) y **Ver comprobante**. Ya **no** existe el botón "Cerrar" del pie.
+- **Cuerpo:** `p-5`, tarjetas de Total/Abonado/Saldo en `grid-cols-1 sm:grid-cols-3`.
+- **Escape** cierra el detalle, salvo que haya un modal encima (pago `z-[80]`, comprobante `z-[75]`, confirmar entrega `z-[85]`).
+- **Entregar desde el detalle:** reutiliza `entregarId` y, al confirmar, `entregarVenta` refresca el detalle abierto (`verDetalle`) para que el estado pase a Entregada y el botón desaparezca.
+
 ---
 
 ## 8. Módulos cotizados, no iniciados

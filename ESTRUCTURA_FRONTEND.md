@@ -52,7 +52,7 @@ delis-frontend/
 
 | Archivo | Para qué sirve |
 |---|---|
-| `index.html` | Documento HTML único. Define el `<div id="root">`, carga la fuente *Outfit* y el favicon, y arranca `src/main.jsx`. |
+| `index.html` | Documento HTML único. Define el `<div id="root">`, carga la fuente *Outfit* y el favicon, y arranca `src/main.jsx`. Declara `<html lang="es" translate="no">` y `<meta name="google" content="notranslate" />` para que Chrome **no traduzca** la app: el traductor reemplaza nodos de texto por `<font>` a espaldas de React y rompe la reconciliación (error `insertBefore` en el ErrorBoundary, montos congelados en Nueva venta). No quitar. |
 | `package.json` | Dependencias (`react`, `react-router-dom`, `zustand`, `axios`, `lucide-react`, `xlsx`) y scripts: `dev`, `build`, `lint`, `preview`. |
 | `vite.config.js` | Configuración de Vite. Registra `@vitejs/plugin-react` y `@tailwindcss/vite`, y define el alias **`@` → `./src`**. |
 | `jsconfig.json` | Le dice al editor que `@/*` apunta a `./src/*` (autocompletado e importaciones). |

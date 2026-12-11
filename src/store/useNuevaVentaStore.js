@@ -268,11 +268,22 @@ export const useNuevaVentaStore = create((set, get) => ({
   },
   cargarCombos: async () => {
     try {
-      const res = await api.get('/combos/', { params: { page: 1, per_page: 50 } });
-      const data = res.data;
-      const combosData = Array.isArray(data) ? data : data.items || data.datos || [];
+      // Los modales mezclan combos y productos y buscan localmente: necesitan
+      // el catálogo completo, así que se recorren todas las páginas.
+      const MAX_PAGINAS = 100; // tope de seguridad ante una respuesta inesperada
+      let combosData = [];
+      for (let page = 1; page <= MAX_PAGINAS; page++) {
+        const res = await api.get('/combos/', { params: { page, per_page: 200 } });
+        const data = res.data;
+        if (Array.isArray(data)) {
+          combosData = data;
+          break;
+        }
+        combosData = combosData.concat(data.items || data.datos || []);
+        const totalPaginas = Number(data.total_paginas) || 1;
+        if (page >= totalPaginas) break;
+      }
       set({ combos: combosData });
-      
     } catch (err) {
       console.error('Error al cargar combos', err);
     }

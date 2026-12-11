@@ -177,9 +177,11 @@ function ItemsPedido({ items, expandirTodo = false, grande = false }) {
   const txItem = grande ? 'text-[17px]' : 'text-sm'; // nombre del producto / combo
   const txComp = grande ? 'text-[16px]' : 'text-[13px]'; // composición del combo
   const txCant = grande ? 'text-[15px]' : 'text-[13px]'; // badge ×cantidad
-  const txChip = grande ? 'text-[12px]' : 'text-[10px]'; // chip COMBO
+  const txChip = 'text-[20px]'; // chip COMBO: mismo tamaño que el nombre del cliente (DatosCliente)
   const txFlecha = grande ? 'text-sm' : 'text-xs'; // flecha del combo
-  const hFlecha = grande ? 'h-6 w-6' : 'h-5 w-5';
+  const hFlecha = grande ? 'h-6 w-6 mt-0.5' : 'h-5 w-5 mt-1'; // mt: centra la flecha con el chip (28px)
+  // Chip sin salto de línea interno: si no cabe, "PERSONALIZADO" pasa entero a la línea siguiente.
+  const chipBase = `whitespace-nowrap rounded-lg px-2.5 py-1 font-extrabold leading-none tracking-wide ${txChip}`;
 
   return (
     <ul className={`m-0 flex list-none flex-col p-0 ${grande ? 'gap-2' : 'gap-1.5'}`}>
@@ -204,7 +206,7 @@ function ItemsPedido({ items, expandirTodo = false, grande = false }) {
               onClick={() => !expandirTodo && alternar(it.id)}
               aria-expanded={!!abierto}
               disabled={expandirTodo}
-              className={`flex w-full items-center gap-2 text-left font-semibold disabled:cursor-default ${FOCO} ${txItem}`}
+              className={`flex w-full items-start gap-2 text-left font-semibold disabled:cursor-default ${FOCO} ${txItem}`}
             >
               <span
                 aria-hidden="true"
@@ -214,13 +216,26 @@ function ItemsPedido({ items, expandirTodo = false, grande = false }) {
               >
                 ▾
               </span>
-              <span className={`rounded-md bg-violet-100 px-1.5 py-0.5 font-bold text-violet-700 ${txChip}`}>
-                COMBO{it.personalizado ? ' · PERSONALIZADO' : ''}
+              <span className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <span className="flex flex-wrap gap-1.5">
+                  <span
+                    className={`${chipBase} ${
+                      it.personalizado ? 'bg-red-100 text-red-700' : 'bg-violet-100 text-violet-700'
+                    }`}
+                  >
+                    COMBO
+                  </span>
+                  {it.personalizado && (
+                    <span className={`${chipBase} bg-red-100 text-red-700`}>PERSONALIZADO</span>
+                  )}
+                </span>
+                <span className="flex items-baseline gap-2">
+                  <span className="min-w-0 wrap-break-word">{it.nombre}</span>
+                  {it.cantidad > 1 && (
+                    <span className={`ml-auto shrink-0 font-bold text-indigo-600 ${txCant}`}>×{it.cantidad}</span>
+                  )}
+                </span>
               </span>
-              <span>{it.nombre}</span>
-              {it.cantidad > 1 && (
-                <span className={`ml-auto font-bold text-indigo-600 ${txCant}`}>×{it.cantidad}</span>
-              )}
             </button>
             {abierto && (
               <ul className={`m-0 mt-1.5 flex list-none flex-col rounded-lg bg-[#f6f7ff] p-2.5 ${grande ? 'ml-8 gap-1.5' : 'ml-7 gap-1'}`}>

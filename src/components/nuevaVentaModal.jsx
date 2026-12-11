@@ -7,6 +7,8 @@ import {
   Loader2,
   CheckCircle2,
   Info,
+  Pencil,
+  Minus,
 } from "lucide-react";
 import useNuevaVentaStore from "@/store/useNuevaVentaStore";
 import useBalanceStore from "@/store/useBalanceStore";
@@ -48,6 +50,7 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
     cargarCombos,
     combos,
     agregarItem,
+    actualizarItem,
     abonosIniciales,
     agregarAbonoInicial,
     eliminarAbonoInicial,
@@ -96,6 +99,10 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
   const [precioEditado, setPrecioEditado] = useState(0);
   // Error del sub-modal de composición (composición vacía o precio inválido).
   const [errorCombo, setErrorCombo] = useState("");
+  // Edición de un combo ya agregado: índice de la línea en `detalle`
+  // (null = el sub-modal está en modo "agregar") y cantidad de combos.
+  const [indiceEditando, setIndiceEditando] = useState(null);
+  const [cantidadComboEditada, setCantidadComboEditada] = useState("1");
   useEffect(() => {
     setMontosLocales(abonosIniciales.map((a) => a.monto?.toString() || ""));
   }, [abonosIniciales]);
@@ -136,6 +143,10 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
       setValorDomicilioLocal("");
       setMontoDomicilioLocal("");
       setErrorDomicilio("");
+      setMostrarInfoCombo(false);
+      setIndiceEditando(null);
+      setCantidadComboEditada("1");
+      setErrorCombo("");
     }
   }, [open]);
 
@@ -178,6 +189,103 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
   const nombreDeProducto = (productoId) =>
     productos.find((p) => Number(p.id) === Number(productoId))?.nombre ||
     `Producto #${productoId}`;
+
+  // ── Edición de un combo ya agregado ──
+  // Compara composiciones como mapa producto_id -> unidades (sin importar orden).
+  const composicionesEquivalentes = (a, b) => {
+    const mapa = (lista) =>
+      (lista || []).reduce((acc, p) => {
+        if (!p?.producto_id) return acc;
+        const id = Number(p.producto_id);
+        acc[id] = (acc[id] || 0) + Number(p.cantidad_unidades);
+        return acc;
+      }, {});
+    const ma = mapa(a);
+    const mb = mapa(b);
+    const claves = Object.keys(ma);
+    return claves.length === Object.keys(mb).length && claves.every((k) => ma[k] === mb[k]);
+  };
+
+  const abrirEdicionCombo = (index) => {
+    const item = detalle[index];
+    if (!item || item.tipo !== "combo") return;
+    setProductosEditados(
+      composicionDe(item).map((p) => ({
+        producto_id: Number(p.producto_id),
+        nombre: p.nombre || p.nombre_producto || nombreDeProducto(p.producto_id),
+        cantidad_unidades: Number(p.cantidad_unidades) || 1,
+      })),
+    );
+    setPrecioEditado(Number(item.precio_unitario) || 0);
+    setCantidadComboEditada(String(item.cantidad || 1));
+    setErrorCombo("");
+    setIndiceEditando(index);
+    setMostrarInfoCombo(true);
+  };
+
+  // Cierra el sub-modal de combo (agregar o editar) y limpia su estado.
+  const cerrarModalCombo = () => {
+    setMostrarInfoCombo(false);
+    setIndiceEditando(null);
+    setCantidadComboEditada("1");
+    setErrorCombo("");
+  };
+
+  const cambiarCantidadCombo = (delta) => {
+    const actual = parseInt(cantidadComboEditada, 10);
+    const base = Number.isFinite(actual) && actual > 0 ? actual : 1;
+    setCantidadComboEditada(String(Math.max(1, base + delta)));
+    setErrorCombo("");
+  };
+
+  const guardarEdicionCombo = () => {
+    const item = detalle[indiceEditando];
+    if (!item) return cerrarModalCombo();
+
+    const composicion = productosEditados
+      .filter((p) => p.producto_id)
+      .map((p) => ({
+        producto_id: Number(p.producto_id),
+        cantidad_unidades: Number(p.cantidad_unidades),
+      }));
+    if (composicion.length === 0) {
+      setErrorCombo("Debe seleccionar al menos un producto para el combo");
+      return;
+    }
+    if (composicion.some((p) => !Number.isInteger(p.cantidad_unidades) || p.cantidad_unidades < 1)) {
+      setErrorCombo("Las unidades de cada producto deben ser un número entero mayor a 0");
+      return;
+    }
+    const cantidad = Number(cantidadComboEditada);
+    if (!Number.isInteger(cantidad) || cantidad < 1) {
+      setErrorCombo("La cantidad de combos debe ser un número entero mayor a 0");
+      return;
+    }
+    const precio = Number(precioEditado);
+    if (!Number.isFinite(precio) || precio <= 0) {
+      setErrorCombo("Ingresa un precio del combo mayor a 0");
+      return;
+    }
+
+    // Si la composición equivale a la del catálogo, la línea queda como
+    // catálogo (combo_id, sin productos). Si no, personalizado (combo_id null
+    // + productos). Nunca se envían ambos.
+    const baseId = item.combo_id ?? item.combo_base_id ?? null;
+    const comboBase = combos.find((c) => Number(c.id) === Number(baseId));
+    const esCatalogo =
+      baseId !== null &&
+      Array.isArray(comboBase?.productos) &&
+      composicionesEquivalentes(composicion, comboBase.productos);
+
+    actualizarItem(indiceEditando, {
+      cantidad,
+      precio_unitario: Math.round(precio * 100) / 100,
+      ...(esCatalogo
+        ? { combo_id: baseId, productos: null }
+        : { combo_id: null, productos: composicion, combo_base_id: baseId }),
+    });
+    cerrarModalCombo();
+  };
 
   useEffect(() => {
     const productosFiltrados = productos
@@ -366,6 +474,25 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
       .reverse()
       .join("-")
     : "";
+
+  // Atajos "Hoy" / "Mañana" en hora de Colombia, en formato YYYY-MM-DD como
+  // el que entrega el <input type="date">. Mañana se suma sobre la fecha de
+  // Bogotá (no sobre la del navegador) para que no falle cerca de medianoche.
+  const hoyBogota = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Bogota",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+  const mananaBogota = (() => {
+    const d = new Date(`${hoyBogota}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 1);
+    return d.toISOString().slice(0, 10);
+  })();
+  const atajosFecha = [
+    { etiqueta: "Hoy", valor: hoyBogota },
+    { etiqueta: "Mañana", valor: mananaBogota },
+  ];
 
   if (!open) return null;
   return (
@@ -599,12 +726,13 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
               </div>
               <div>
                 <label
-
+                  htmlFor="fecha-entrega"
                   className="block text-xs text-slate-500 mb-1"
                 >
                   Fecha de entrega *
                 </label>
                 <input
+                  id="fecha-entrega"
                   type="date"
                   value={fechaEntrega}
                   onChange={(e) => setFechaEntrega(e.target.value)}
@@ -612,6 +740,29 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
                   className="w-full border border-slate-200 rounded-lg text-sm text-slate-700 focus:ring-2 focus:ring-indigo-400 p-2"
 
                 />
+                <div className="mt-2 flex gap-2" role="group" aria-label="Atajos de fecha de entrega">
+                  {atajosFecha.map(({ etiqueta, valor }) => {
+                    const activo = fechaEntrega === valor;
+                    // Respeta el mínimo del calendario (inicio del balance).
+                    const fueraDeRango = !!fechaMinimaEntrega && valor < fechaMinimaEntrega;
+                    return (
+                      <button
+                        key={etiqueta}
+                        type="button"
+                        onClick={() => setFechaEntrega(valor)}
+                        disabled={fueraDeRango}
+                        aria-pressed={activo}
+                        className={`h-8 rounded-full border px-4 text-xs font-semibold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 disabled:cursor-not-allowed disabled:opacity-40 ${
+                          activo
+                            ? "border-indigo-600 bg-indigo-600 text-white shadow-sm"
+                            : "border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                        }`}
+                      >
+                        {etiqueta}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
               <div>
                 <label
@@ -1012,13 +1163,29 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
 
                           className="text-center py-2 px-3"
                         >
-                          <button
-                            
-                            onClick={() => eliminarProducto(i)}
-                            className="text-rose-500 hover:bg-rose-100 p-1 rounded"
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                          <div className="flex items-center justify-end gap-1.5">
+                            {item.tipo === "combo" && (
+                              <button
+                                type="button"
+                                onClick={() => abrirEdicionCombo(i)}
+                                aria-label={`Editar combo ${item.nombre_producto}`}
+                                title="Editar cantidad y productos del combo"
+                                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 text-xs font-semibold text-indigo-700 transition-colors hover:bg-indigo-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                              >
+                                <Pencil size={14} aria-hidden="true" />
+                                <span className="hidden sm:inline">Editar</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => eliminarProducto(i)}
+                              aria-label={`Quitar ${item.nombre_producto}`}
+                              title="Quitar de la venta"
+                              className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-rose-500 transition-colors hover:bg-rose-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+                            >
+                              <Trash2 size={14} aria-hidden="true" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1401,7 +1568,7 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
         </div>
       </div>
       {/* Modal info combo */}
-      {mostrarInfoCombo && itemSeleccionado && (
+      {mostrarInfoCombo && (indiceEditando !== null ? detalle[indiceEditando] : itemSeleccionado) && (
         <div
 
           className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4"
@@ -1409,16 +1576,41 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
           <div
 
             className="bg-white rounded-2xl w-full max-w-lg shadow-2xl modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="titulo-modal-combo"
           >
             <div
 
               className="flex items-center justify-between gap-3 shrink-0 p-6 pb-2"
             >
-              <h3 className="text-lg font-bold text-slate-800">
-                Editar {itemSeleccionado.nombre}
-              </h3>
+              {indiceEditando !== null ? (
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">
+                    Editar combo
+                  </p>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                    <h3 id="titulo-modal-combo" className="text-lg font-bold text-slate-800 wrap-break-word">
+                      {detalle[indiceEditando].nombre_producto}
+                    </h3>
+                    <span
+                      className={`text-[10px] font-semibold rounded-full border py-0.5 px-2 ${
+                        esComboPersonalizado(detalle[indiceEditando])
+                          ? "text-violet-700 bg-violet-50 border-violet-200"
+                          : "text-slate-600 bg-slate-100 border-slate-200"
+                      }`}
+                    >
+                      {esComboPersonalizado(detalle[indiceEditando]) ? "Personalizado" : "Catálogo"}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <h3 id="titulo-modal-combo" className="text-lg font-bold text-slate-800">
+                  Editar {itemSeleccionado.nombre}
+                </h3>
+              )}
               <button
-                onClick={() => setMostrarInfoCombo(false)}
+                onClick={cerrarModalCombo}
                 className="w-9 h-9 rounded-lg hover:bg-gray-100 flex items-center justify-center shrink-0"
                 aria-label="Cerrar"
               >
@@ -1427,6 +1619,65 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
             </div>
 
             <div className="modal-body p-6 pt-2">
+              {indiceEditando !== null && (
+                <div className="mb-5 flex flex-wrap items-end justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                  <div>
+                    <label
+                      htmlFor="cantidad-combo-editada"
+                      className="block text-xs font-semibold text-slate-500 uppercase mb-1.5"
+                    >
+                      Cantidad de combos
+                    </label>
+                    <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white">
+                      <button
+                        type="button"
+                        onClick={() => cambiarCantidadCombo(-1)}
+                        disabled={Number(cantidadComboEditada) <= 1}
+                        aria-label="Restar un combo"
+                        className="flex h-10 w-10 items-center justify-center rounded-l-lg text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:hover:bg-transparent focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                      >
+                        <Minus size={16} aria-hidden="true" />
+                      </button>
+                      <input
+                        id="cantidad-combo-editada"
+                        type="number"
+                        inputMode="numeric"
+                        min="1"
+                        step="1"
+                        value={cantidadComboEditada}
+                        onChange={(e) => {
+                          setCantidadComboEditada(e.target.value);
+                          setErrorCombo("");
+                        }}
+                        onBlur={() => cambiarCantidadCombo(0)}
+                        className="h-10 w-16 border-x border-slate-200 text-center text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-400"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => cambiarCantidadCombo(1)}
+                        aria-label="Sumar un combo"
+                        className="flex h-10 w-10 items-center justify-center rounded-r-lg text-slate-600 hover:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                      >
+                        <Plus size={16} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-xs font-semibold text-slate-500 uppercase">Subtotal</p>
+                    <p className="text-lg font-bold text-slate-800">
+                      $
+                      {(
+                        (Number(cantidadComboEditada) || 0) * (Number(precioEditado) || 0)
+                      ).toLocaleString("es-CO")}
+                    </p>
+                  </div>
+                </div>
+              )}
+              {indiceEditando !== null && (
+                <p className="mb-1 text-xs font-semibold text-slate-500 uppercase">
+                  Productos del combo
+                </p>
+              )}
               <button
                 onClick={() => {
                   setProductosEditados([
@@ -1589,7 +1840,7 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
               className="flex gap-2 justify-end p-6 pt-0 shrink-0"
             >
               <button
-                onClick={() => setMostrarInfoCombo(false)}
+                onClick={cerrarModalCombo}
 
                 className="border border-gray-200 rounded-xl text-sm font-medium text-gray-600 bg-white hover:bg-gray-50 py-2.5 px-4"
               >
@@ -1597,6 +1848,11 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
               </button>
               <button
                 onClick={() => {
+                  // Editando una línea ya agregada: se reemplaza en su lugar.
+                  if (indiceEditando !== null) {
+                    guardarEdicionCombo();
+                    return;
+                  }
                   // Composición: al menos un producto real seleccionado.
                   const composicion = productosEditados
                     .filter((p) => p.producto_id)
@@ -1629,10 +1885,13 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
                     cantidad: cantidadCombo, // Cuántos combos se venden
                     precio_unitario: Math.round(precioCombo * 100) / 100,
                     productos: composicion,
+                    // Solo uso local (no va en el payload): permite que al
+                    // editar la línea se compare con la composición de catálogo.
+                    combo_base_id: itemSeleccionado.id,
                   });
 
                   // Limpiar estados
-                  setMostrarInfoCombo(false);
+                  cerrarModalCombo();
                   setItemSeleccionado(null);
                   setTextoBusqueda("");
                   setErrorCombo("");
@@ -1641,7 +1900,7 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
 
                 className="bg-indigo-600 text-white rounded-xl text-sm font-semibold hover:bg-indigo-700 py-2.5 px-4"
               >
-                Confirmar y Agregar
+                {indiceEditando !== null ? "Guardar cambios" : "Confirmar y Agregar"}
               </button>
             </div>
           </div>

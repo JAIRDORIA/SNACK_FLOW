@@ -369,6 +369,15 @@ export const useNuevaVentaStore = create((set, get) => ({
   eliminarProducto: (index) => {
     set((state) => ({ detalle: state.detalle.filter((_, i) => i !== index) }))
   },
+  // Reemplaza campos de una línea ya agregada (edición de combo desde la tabla).
+  actualizarItem: (index, cambios) => {
+    set((state) => {
+      if (!state.detalle[index]) return {}
+      const nuevoDetalle = [...state.detalle]
+      nuevoDetalle[index] = { ...nuevoDetalle[index], ...cambios }
+      return { detalle: nuevoDetalle }
+    })
+  },
 
   // Acción de pago total
   pagarTotal: () => {

@@ -40,6 +40,38 @@ const normalizar = (texto) =>
 const esActivo = (empleado) =>
   empleado?.activo === 1 || empleado?.activo === '1' || empleado?.activo === true;
 
+// Productos asignados: chips (hasta 2) + "+N"; vacío = "Todos" (puede
+// registrar cualquier producto en el kiosco).
+function ProductosAsignados({ productos }) {
+  const lista = Array.isArray(productos) ? productos : [];
+  if (lista.length === 0) {
+    return (
+      <span className="inline-flex items-center text-[11px] rounded-full font-semibold border py-0.5 px-2 bg-slate-50 text-slate-500 border-slate-200">
+        Todos
+      </span>
+    );
+  }
+  const visibles = lista.slice(0, 2);
+  const resto = lista.length - visibles.length;
+  return (
+    <div className="flex flex-wrap gap-1" title={lista.map((p) => p.nombre).join(', ')}>
+      {visibles.map((p) => (
+        <span
+          key={p.id}
+          className="max-w-[160px] truncate text-[11px] rounded-full font-semibold border py-0.5 px-2 bg-indigo-50 text-indigo-700 border-indigo-200"
+        >
+          {p.nombre}
+        </span>
+      ))}
+      {resto > 0 && (
+        <span className="text-[11px] rounded-full font-semibold border py-0.5 px-2 bg-white text-slate-500 border-slate-200">
+          +{resto}
+        </span>
+      )}
+    </div>
+  );
+}
+
 const FILTROS = [
   { valor: 1, label: 'Activos' },
   { valor: 0, label: 'Inactivos' },
@@ -100,10 +132,11 @@ export default function Empleados() {
   };
 
   // El modal decide si crear o renombrar según si recibió un empleado.
-  const handleGuardar = async (nombre) => {
+  // `productoIds` siempre llega como array (la sección existe en el modal).
+  const handleGuardar = async (nombre, productoIds) => {
     const res = empleadoEditar
-      ? await renombrarEmpleado(empleadoEditar.id, nombre)
-      : await crearEmpleado(nombre);
+      ? await renombrarEmpleado(empleadoEditar.id, nombre, productoIds)
+      : await crearEmpleado(nombre, productoIds);
 
     if (res.ok) {
       setToast({
@@ -295,11 +328,12 @@ export default function Empleados() {
 
         {/* ── Tabla (md y superior) ── */}
         <div className="hidden md:block overflow-x-auto">
-          <table className="w-full min-w-[560px] border-separate border-spacing-0 text-sm">
+          <table className="w-full min-w-[680px] border-separate border-spacing-0 text-sm">
             <thead>
               <tr>
                 {[
                   { label: 'Nombre', align: 'left' },
+                  { label: 'Productos', align: 'left' },
                   { label: 'Estado', align: 'left' },
                   { label: 'Acciones', align: 'right' },
                 ].map((col) => (
@@ -318,7 +352,7 @@ export default function Empleados() {
             <tbody>
               {lista.length === 0 ? (
                 <tr>
-                  <td colSpan={3} className="px-4 py-24">
+                  <td colSpan={4} className="px-4 py-24">
                     <div className="flex flex-col items-center gap-3 text-center">
                       <div className="w-14 h-14 bg-slate-100 rounded-2xl flex items-center justify-center">
                         <Users size={26} className="text-slate-300" aria-hidden="true" />
@@ -370,6 +404,9 @@ export default function Empleados() {
                             {empleado.nombre}
                           </span>
                         </div>
+                      </td>
+                      <td className="px-4 py-3 border-b border-slate-100">
+                        <ProductosAsignados productos={empleado.productos} />
                       </td>
                       <td className="px-4 py-3 border-b border-slate-100 whitespace-nowrap">
                         {/* Insignia con texto, no solo color. */}
@@ -469,6 +506,9 @@ export default function Empleados() {
                     >
                       {activo ? 'Activo' : 'Inactivo'}
                     </span>
+                    <div className="mt-1.5">
+                      <ProductosAsignados productos={empleado.productos} />
+                    </div>
                   </div>
                 </div>
 

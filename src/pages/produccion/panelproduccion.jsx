@@ -71,6 +71,10 @@ export default function PanelProduccion() {
 
   const empleados = useProduccionStore((s) => s.empleados);
   const productos = useProduccionStore((s) => s.productos);
+  const cargandoProductos = useProduccionStore((s) => s.cargandoProductos);
+  const errorProductos = useProduccionStore((s) => s.errorProductos);
+  const cargarProductos = useProduccionStore((s) => s.cargarProductos);
+  const limpiarProductos = useProduccionStore((s) => s.limpiarProductos);
   const cargando = useProduccionStore((s) => s.cargando);
   const error = useProduccionStore((s) => s.error);
   const cargar = useProduccionStore((s) => s.cargar);
@@ -96,6 +100,17 @@ export default function PanelProduccion() {
     }, POLLING_MS);
     return () => clearInterval(t);
   }, [refrescarEmpleados]);
+
+  // Los productos dependen del empleado: se recargan cada vez que cambia el
+  // seleccionado y se descartan al cerrar el modal.
+  const empleadoModalId = empleadoModal?.id;
+  useEffect(() => {
+    if (empleadoModalId == null) {
+      limpiarProductos();
+      return;
+    }
+    cargarProductos(empleadoModalId);
+  }, [empleadoModalId, cargarProductos, limpiarProductos]);
 
   // La confirmación se oculta sola.
   useEffect(() => {
@@ -306,6 +321,8 @@ export default function PanelProduccion() {
         <RegistrarProduccionModal
           empleado={empleadoModal}
           productos={productos}
+          cargandoProductos={cargandoProductos}
+          errorProductos={errorProductos}
           onCerrar={() => setEmpleadoModal(null)}
           onGuardado={manejarGuardado}
         />

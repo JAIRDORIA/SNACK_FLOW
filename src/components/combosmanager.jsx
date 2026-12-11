@@ -1,12 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Plus, Pencil, Trash2, X,
   Search, DollarSign, Layers, AlertTriangle,
-  PackageOpen
+  PackageOpen, ChevronLeft, ChevronRight
 } from 'lucide-react';
 import api from '../api/axios';
 
 const FORM_INICIAL = { nombre: '', precio_frito: '', precio_congelado: '' };
+const POR_PAGINA = 15;
+const DEBOUNCE_MS = 350;
 
 export default function CombosManager() {
   const [combos, setCombos] = useState([]);
@@ -26,23 +28,77 @@ export default function CombosManager() {
   const [buscarProducto, setBuscarProducto] = useState('');
   const [showProductoPicker, setShowProductoPicker] = useState(false);
 
+  // Paginación y búsqueda en servidor. `qBusqueda` es el término ya
+  // "debounceado" (el que se envía); `searchTerm` es lo que se escribe.
+  const [page, setPage] = useState(1);
+  const [qBusqueda, setQBusqueda] = useState('');
+  const [total, setTotal] = useState(0);
+  const [totalPaginas, setTotalPaginas] = useState(1);
+  const [buscando, setBuscando] = useState(false);
+  // Id de la última petición y su AbortController: se ignoran las respuestas
+  // de búsquedas/páginas anteriores.
+  const peticionRef = useRef(0);
+  const abortRef = useRef(null);
+
   useEffect(() => {
-    loadCombos();
     loadProductos();
+    return () => abortRef.current?.abort();
   }, []);
 
-  const loadCombos = async () => {
+  // Debounce del buscador: cada término nuevo vuelve a la página 1.
+  useEffect(() => {
+    const termino = searchTerm.trim();
+    if (termino === qBusqueda) return;
+    const t = setTimeout(() => {
+      setQBusqueda(termino);
+      setPage(1);
+    }, DEBOUNCE_MS);
+    return () => clearTimeout(t);
+  }, [searchTerm, qBusqueda]);
+
+  useEffect(() => {
+    loadCombos(page, qBusqueda);
+    // loadCombos recibe page/q por parámetro; solo debe recargar cuando cambian.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, qBusqueda]);
+
+  const loadCombos = async (pagina = page, q = qBusqueda) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const idPeticion = ++peticionRef.current;
+    setBuscando(true);
     try {
-      setLoading(true);
-      const res = await api.get('/combos/', { params: { page: 1, per_page: 15 } });
+      const res = await api.get('/combos/', {
+        params: { page: pagina, per_page: POR_PAGINA, q: q || undefined },
+        signal: controller.signal,
+      });
+      if (idPeticion !== peticionRef.current) return;
       const data = res.data;
-      setCombos(Array.isArray(data) ? data : data.datos || data.items || data.combos || []);
+      const items = Array.isArray(data) ? data : data.items || [];
+      // La página quedó vacía (p. ej. tras eliminar el último combo de ella).
+      if (items.length === 0 && pagina > 1) {
+        setPage(pagina - 1);
+        return;
+      }
+      setCombos(items);
+      setTotal(Number(data.total ?? items.length) || 0);
+      setTotalPaginas(Math.max(1, Number(data.total_paginas) || 1));
       setError(null);
     } catch (err) {
+      if (controller.signal.aborted || idPeticion !== peticionRef.current) return;
+      // Página fuera de rango (400): retroceder una.
+      if (err.response?.status === 400 && pagina > 1) {
+        setPage(pagina - 1);
+        return;
+      }
       console.error(err);
-      setError('No se pudieron cargar los combos');
+      setError(err.response?.data?.mensaje || 'No se pudieron cargar los combos');
     } finally {
-      setLoading(false);
+      if (idPeticion === peticionRef.current) {
+        setLoading(false);
+        setBuscando(false);
+      }
     }
   };
 
@@ -159,18 +215,18 @@ export default function CombosManager() {
     setShowForm(false);
   };
 
-  const filteredCombos = combos.filter(
-    (c) => c.nombre?.toLowerCase().includes(searchTerm.toLowerCase())
-  );
-
   const productosFiltrados = productos.filter(p =>
     p.nombre?.toLowerCase().includes(buscarProducto.toLowerCase()) &&
     !productosSeleccionados.find(s => s.producto_id === p.id)
   );
 
-  const totalCombos = combos.length;
-  const precioPromedio = totalCombos > 0
-    ? Math.round(combos.reduce((acc, c) => acc + Number(c.precio_frito || 0), 0) / totalCombos)
+  // `total` viene del servidor (ya filtrado por q). Promedio y valor total
+  // solo pueden calcularse sobre la página actual: se rotulan así cuando hay
+  // más de una página.
+  const totalCombos = total;
+  const soloPaginaActual = totalPaginas > 1;
+  const precioPromedio = combos.length > 0
+    ? Math.round(combos.reduce((acc, c) => acc + Number(c.precio_frito || 0), 0) / combos.length)
     : 0;
   const valorTotal = combos.reduce((acc, c) => acc + Number(c.precio_frito || 0), 0);
 
@@ -217,7 +273,7 @@ export default function CombosManager() {
           </div>
           <div>
             <p style={{ fontSize: '24px', fontWeight: 800, color: 'white', lineHeight: 1 }}>{totalCombos}</p>
-            <p className="mt-0.5" style={{ fontSize: '14px', color: 'rgba(255,255,255,0.5)' }}>Combos activos</p>
+            <p className="mt-0.5" style={{ fontSize: '14px', color: 'rgba(255,255,255,0.5)' }}>{qBusqueda ? 'Combos encontrados' : 'Combos activos'}</p>
           </div>
         </div>
 
@@ -230,7 +286,7 @@ export default function CombosManager() {
           </div>
           <div>
             <p style={{ fontSize: '23px', fontWeight: 800, color: 'white', lineHeight: 1 }}>${precioPromedio.toLocaleString('es-CO')}</p>
-            <p className="mt-0.5" style={{ fontSize: '14px', color: 'rgba(255,255,255,0.5)' }}>Precio promedio</p>
+            <p className="mt-0.5" style={{ fontSize: '14px', color: 'rgba(255,255,255,0.5)' }}>Precio promedio{soloPaginaActual ? ' (esta página)' : ''}</p>
           </div>
         </div>
 
@@ -243,7 +299,7 @@ export default function CombosManager() {
           </div>
           <div>
             <p style={{ fontSize: '23px', fontWeight: 800, color: 'white', lineHeight: 1 }}>${valorTotal.toLocaleString('es-CO')}</p>
-            <p className="mt-0.5" style={{ fontSize: '14px', color: 'rgba(255,255,255,0.5)' }}>Valor total</p>
+            <p className="mt-0.5" style={{ fontSize: '14px', color: 'rgba(255,255,255,0.5)' }}>Valor total{soloPaginaActual ? ' (esta página)' : ''}</p>
           </div>
         </div>
       </div>
@@ -399,7 +455,18 @@ export default function CombosManager() {
             </div>
           </div>
 
-          <div style={{ overflowX: 'auto' }}>
+          {combos.length === 0 ? (
+            <div className="px-6 py-12 text-center text-sm text-slate-400" role="status">
+              {qBusqueda
+                ? <>No se encontraron combos para &lsquo;<strong className="text-slate-600">{qBusqueda}</strong>&rsquo;</>
+                : 'No hay combos registrados'}
+            </div>
+          ) : (
+          <div
+            className={`transition-opacity ${buscando ? 'opacity-60' : ''}`}
+            aria-busy={buscando}
+            style={{ overflowX: 'auto' }}
+          >
             <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '460px' }}>
               <thead>
                 <tr style={{ background: '#f8fafc' }}>
@@ -417,13 +484,7 @@ export default function CombosManager() {
                 </tr>
               </thead>
               <tbody>
-                {filteredCombos.length === 0 ? (
-                  <tr>
-                    <td colSpan="4" className="p-12" style={{ textAlign: 'center', color: '#94a3b8', fontSize: '14px' }}>
-                      No hay combos registrados
-                    </td>
-                  </tr>
-                ) : filteredCombos.map((combo) => (
+                {combos.map((combo) => (
                   <tr key={combo.id} style={{ borderBottom: '1px solid #f1f5f9' }}
                     onMouseEnter={e => e.currentTarget.style.background = '#f8fafc'}
                     onMouseLeave={e => e.currentTarget.style.background = 'white'}>
@@ -462,13 +523,38 @@ export default function CombosManager() {
               </tbody>
             </table>
           </div>
+          )}
 
-          {filteredCombos.length > 0 && (
-            <div className="py-3 px-5" style={{ borderTop: '1px solid #f1f5f9', background: '#f8fafc' }}>
+          {combos.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 py-3 px-5" style={{ borderTop: '1px solid #f1f5f9', background: '#f8fafc' }}>
               <span style={{ fontSize: '13px', color: '#64748b' }}>
-                Mostrando <strong style={{ color: '#334155' }}>{filteredCombos.length}</strong> de{' '}
+                Mostrando <strong style={{ color: '#334155' }}>{combos.length}</strong> de{' '}
                 <strong style={{ color: '#334155' }}>{totalCombos}</strong> combos
               </span>
+              {totalPaginas > 1 && (
+                <nav className="flex items-center gap-2" aria-label="Paginación de combos">
+                  <button
+                    type="button"
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    disabled={page <= 1 || buscando}
+                    className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                  >
+                    <ChevronLeft size={16} aria-hidden="true" /> Anterior
+                  </button>
+                  <span className="text-sm text-slate-500" aria-live="polite">
+                    Página <strong className="text-slate-700">{page}</strong> de{' '}
+                    <strong className="text-slate-700">{totalPaginas}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPage((p) => Math.min(totalPaginas, p + 1))}
+                    disabled={page >= totalPaginas || buscando}
+                    className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                  >
+                    Siguiente <ChevronRight size={16} aria-hidden="true" />
+                  </button>
+                </nav>
+              )}
             </div>
           )}
         </div>

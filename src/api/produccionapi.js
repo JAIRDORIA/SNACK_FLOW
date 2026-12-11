@@ -6,9 +6,11 @@ import api from './axios';
 export const getEmpleadosActivos = () =>
   api.get('/empleados/activos');
 
-// Productos activos con sus unidades por bandeja -> [{ id, nombre, unidades_por_bandeja }]
-export const getProductosProduccion = () =>
-  api.get('/produccion-empleados/productos');
+// Productos activos para un empleado
+// -> [{ id, nombre, unidades_por_bandeja, asignado: boolean }], asignados primero.
+// Empleado inexistente o inactivo -> 404 { mensaje }.
+export const getProductosProduccion = (empleadoId) =>
+  api.get('/produccion-empleados/productos', { params: { empleado_id: empleadoId } });
 
 // Registra una producción pendiente de validación.
 // body: { empleado_id, producto_id, bandejas, unidades_sueltas }

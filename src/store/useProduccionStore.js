@@ -25,7 +25,10 @@ let seqRegistros = 0;
 
 export const useProduccionStore = create((set, get) => ({
   empleados: [],
+  // Productos del empleado seleccionado (con `asignado`, asignados primero).
   productos: [],
+  cargandoProductos: false,
+  errorProductos: null,
   cargando: false,
   error: null,
   guardando: false,
@@ -37,25 +40,44 @@ export const useProduccionStore = create((set, get) => ({
   errorRegistros: null,
   ultimaCargaRegistros: null,
 
-  // Carga inicial (empleados + productos). silencioso = true en el polling.
+  // Carga inicial de empleados. Los productos dependen del empleado elegido
+  // (ver cargarProductos). silencioso = true en el polling.
   cargar: async ({ silencioso = false } = {}) => {
     if (!silencioso) set({ cargando: true });
     const miSeqEmp = ++seqEmpleados;
-    const miSeqProd = ++seqProductos;
     try {
-      const [resEmp, resProd] = await Promise.all([
-        getEmpleadosActivos(),
-        getProductosProduccion(),
-      ]);
-      const parche = {};
-      if (miSeqEmp === seqEmpleados) parche.empleados = listaDe(resEmp.data);
-      if (miSeqProd === seqProductos) parche.productos = listaDe(resProd.data);
-      set({ ...parche, error: null });
+      const resEmp = await getEmpleadosActivos();
+      if (miSeqEmp === seqEmpleados) set({ empleados: listaDe(resEmp.data), error: null });
     } catch (e) {
       set({ error: mensajeError(e, 'No se pudo cargar la información de producción') });
     } finally {
       if (!silencioso) set({ cargando: false });
     }
+  },
+
+  // Productos para un empleado. Se descartan respuestas de un empleado
+  // anterior (cambio rápido de selección). 404 = el empleado se desactivó con
+  // el kiosco abierto: se muestra el mensaje y se recargan los empleados.
+  cargarProductos: async (empleadoId) => {
+    const miSeq = ++seqProductos;
+    set({ productos: [], cargandoProductos: true, errorProductos: null });
+    try {
+      const res = await getProductosProduccion(empleadoId);
+      if (miSeq !== seqProductos) return;
+      set({ productos: listaDe(res.data) });
+    } catch (e) {
+      if (miSeq !== seqProductos) return;
+      set({ errorProductos: mensajeError(e, 'No se pudieron cargar los productos') });
+      if (e?.response?.status === 404) get().refrescarEmpleados();
+    } finally {
+      if (miSeq === seqProductos) set({ cargandoProductos: false });
+    }
+  },
+
+  // Invalida cualquier carga de productos en curso (al cerrar el modal).
+  limpiarProductos: () => {
+    seqProductos++;
+    set({ productos: [], cargandoProductos: false, errorProductos: null });
   },
 
   // Refresco silencioso de empleados (cada 5 min). Un fallo puntual no

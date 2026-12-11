@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
-import { X, AlertCircle, Loader2, Check, UserRoundPlus, UserRoundPen } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { X, AlertCircle, Loader2, Check, UserRoundPlus, UserRoundPen, Search, Plus } from 'lucide-react';
+import { getProductos } from '@/api/productos_api';
 
 // Modal "Nuevo empleado" / "Editar empleado" (solo admin).
 //
@@ -14,6 +15,9 @@ import { X, AlertCircle, Loader2, Check, UserRoundPlus, UserRoundPen } from 'luc
 // botón deshabilitado mientras guarda (sin dobles envíos) y objetivos táctiles
 // de 44px.
 const MAX_NOMBRE = 100;
+// Buscador de productos: búsqueda en servidor (`q`) con debounce.
+const DEBOUNCE_PRODUCTOS_MS = 300;
+const LIMITE_PRODUCTOS = 20;
 
 export default function EmpleadoFormModal({ open, empleado, onClose, onGuardar }) {
   const esEdicion = Boolean(empleado);
@@ -24,6 +28,60 @@ export default function EmpleadoFormModal({ open, empleado, onClose, onGuardar }
   const [nombre, setNombre] = useState(empleado?.nombre || '');
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
+
+  // "Productos que hace": selección precargada desde `empleado.productos`.
+  // Vacío = sin asignación (en el kiosco puede registrar cualquiera).
+  const [seleccionados, setSeleccionados] = useState(() =>
+    Array.isArray(empleado?.productos)
+      ? empleado.productos.map((p) => ({ id: Number(p.id), nombre: p.nombre }))
+      : [],
+  );
+  const [buscarProducto, setBuscarProducto] = useState('');
+  const [listaAbierta, setListaAbierta] = useState(false);
+  const [opciones, setOpciones] = useState([]);
+  const [buscandoProductos, setBuscandoProductos] = useState(false);
+  const [errorProductos, setErrorProductos] = useState('');
+  const seqProductosRef = useRef(0);
+
+  // Pide al servidor la página 1 que coincide con lo escrito. Solo la última
+  // respuesta escribe en el estado (se ignoran las de términos anteriores).
+  useEffect(() => {
+    if (!open || !listaAbierta) return;
+    const miSeq = ++seqProductosRef.current;
+    const t = setTimeout(async () => {
+      setBuscandoProductos(true);
+      try {
+        const res = await getProductos(1, LIMITE_PRODUCTOS, buscarProducto.trim());
+        if (miSeq !== seqProductosRef.current) return;
+        const datos = Array.isArray(res.data?.datos) ? res.data.datos : [];
+        // Solo activos: el backend rechaza ids inactivos (400).
+        setOpciones(datos.filter((p) => p.activo === undefined || Boolean(Number(p.activo))));
+        setErrorProductos('');
+      } catch (err) {
+        if (miSeq !== seqProductosRef.current) return;
+        setErrorProductos(err.response?.data?.mensaje || 'No se pudieron cargar los productos');
+      } finally {
+        if (miSeq === seqProductosRef.current) setBuscandoProductos(false);
+      }
+    }, DEBOUNCE_PRODUCTOS_MS);
+    return () => clearTimeout(t);
+  }, [open, listaAbierta, buscarProducto]);
+
+  const agregarProducto = (producto) => {
+    const id = Number(producto.id);
+    if (seleccionados.some((p) => p.id === id)) return;
+    setSeleccionados([...seleccionados, { id, nombre: producto.nombre }]);
+    setError('');
+  };
+
+  const quitarProducto = (id) => {
+    setSeleccionados(seleccionados.filter((p) => p.id !== id));
+    setError('');
+  };
+
+  const opcionesDisponibles = opciones.filter(
+    (p) => !seleccionados.some((s) => s.id === Number(p.id)),
+  );
 
   // Cierre con Esc (salvo mientras guarda).
   useEffect(() => {
@@ -46,7 +104,9 @@ export default function EmpleadoFormModal({ open, empleado, onClose, onGuardar }
 
     setGuardando(true);
     setError('');
-    const res = await onGuardar(nombreLimpio);
+    // Siempre se envía la lista (incluso []) porque el modal tiene la sección:
+    // en el PUT reemplaza las asignaciones.
+    const res = await onGuardar(nombreLimpio, seleccionados.map((p) => p.id));
     setGuardando(false);
 
     if (!res?.ok) {
@@ -67,7 +127,7 @@ export default function EmpleadoFormModal({ open, empleado, onClose, onGuardar }
         aria-modal="true"
         aria-labelledby="titulo-empleado-form"
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden"
+        className="bg-white rounded-2xl w-full max-w-md shadow-2xl max-h-[92vh] overflow-y-auto"
       >
         {/* header */}
         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
@@ -85,7 +145,7 @@ export default function EmpleadoFormModal({ open, empleado, onClose, onGuardar }
               </h3>
               <p className="text-xs text-slate-500 m-0">
                 {esEdicion
-                  ? 'Cambia el nombre que se muestra en producción'
+                  ? 'Cambia el nombre y los productos que hace'
                   : 'Aparecerá en la pantalla de producción de la sala'}
               </p>
             </div>
@@ -137,6 +197,105 @@ export default function EmpleadoFormModal({ open, empleado, onClose, onGuardar }
                 {nombre.length}/{MAX_NOMBRE}
               </span>
             </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="empleado-buscar-producto"
+              className="text-xs font-bold text-slate-500 uppercase tracking-wider"
+            >
+              Productos que hace
+            </label>
+
+            {seleccionados.length > 0 ? (
+              <ul className="flex flex-wrap gap-1.5 mt-1.5 m-0 p-0 list-none" aria-label="Productos asignados">
+                {seleccionados.map((p) => (
+                  <li
+                    key={p.id}
+                    className="inline-flex items-center gap-1 max-w-full rounded-full border border-indigo-200 bg-indigo-50 pl-3 pr-1 py-0.5 text-xs font-semibold text-indigo-700"
+                  >
+                    <span className="truncate">{p.nombre}</span>
+                    <button
+                      type="button"
+                      onClick={() => quitarProducto(p.id)}
+                      disabled={guardando}
+                      aria-label={`Quitar ${p.nombre}`}
+                      className="w-7 h-7 shrink-0 rounded-full flex items-center justify-center hover:bg-indigo-100 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 cursor-pointer"
+                    >
+                      <X size={12} aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-[11px] text-slate-400 mt-1.5 m-0">
+                Sin productos asignados: en producción podrá registrar cualquiera.
+              </p>
+            )}
+
+            <div className="relative mt-2">
+              <Search
+                size={15}
+                aria-hidden="true"
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+              />
+              <input
+                id="empleado-buscar-producto"
+                type="search"
+                value={buscarProducto}
+                onChange={(e) => {
+                  setBuscarProducto(e.target.value.slice(0, 100));
+                  setListaAbierta(true);
+                }}
+                onFocus={() => setListaAbierta(true)}
+                // Enter en el buscador no debe enviar el formulario.
+                onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }}
+                placeholder="Buscar producto para agregar..."
+                autoComplete="off"
+                disabled={guardando}
+                aria-controls="empleado-opciones-productos"
+                aria-expanded={listaAbierta}
+                className="w-full border border-slate-200 rounded-xl pl-10 pr-3.5 py-2.5 text-sm outline-none text-slate-700 bg-white transition-all focus:border-indigo-400 focus:ring-3 focus:ring-indigo-50 placeholder:text-slate-400 disabled:bg-slate-50"
+              />
+            </div>
+
+            {listaAbierta && (
+              <div
+                id="empleado-opciones-productos"
+                className="mt-1.5 rounded-xl border border-slate-200 bg-white max-h-48 overflow-y-auto"
+                aria-busy={buscandoProductos}
+              >
+                {errorProductos ? (
+                  <p className="text-xs text-rose-600 px-3.5 py-3 m-0">{errorProductos}</p>
+                ) : buscandoProductos && opcionesDisponibles.length === 0 ? (
+                  <p className="flex items-center gap-2 text-xs text-slate-400 px-3.5 py-3 m-0">
+                    <Loader2 size={13} className="animate-spin" aria-hidden="true" /> Buscando...
+                  </p>
+                ) : opcionesDisponibles.length === 0 ? (
+                  <p className="text-xs text-slate-400 px-3.5 py-3 m-0">
+                    {buscarProducto.trim()
+                      ? `No hay productos para “${buscarProducto.trim()}”`
+                      : 'No hay más productos para agregar'}
+                  </p>
+                ) : (
+                  <ul className={`m-0 p-0 list-none transition-opacity ${buscandoProductos ? 'opacity-60' : ''}`}>
+                    {opcionesDisponibles.map((p) => (
+                      <li key={p.id}>
+                        <button
+                          type="button"
+                          onClick={() => agregarProducto(p)}
+                          disabled={guardando}
+                          className="w-full min-h-[40px] flex items-center justify-between gap-3 px-3.5 py-2 text-left text-sm text-slate-700 hover:bg-indigo-50 focus-visible:outline-none focus-visible:bg-indigo-50 cursor-pointer"
+                        >
+                          <span className="truncate">{p.nombre}</span>
+                          <Plus size={14} className="shrink-0 text-indigo-500" aria-hidden="true" />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
           </div>
 
           {error && (

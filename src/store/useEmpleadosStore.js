@@ -66,9 +66,11 @@ export const useEmpleadosStore = create((set, get) => ({
    * Crea un empleado. Devuelve { ok } o { ok:false, mensaje } para que el modal
    * muestre el error del backend sin cerrarse.
    */
-  crearEmpleado: async (nombre) => {
+  crearEmpleado: async (nombre, productoIds) => {
     try {
-      await postEmpleado({ nombre });
+      const body = { nombre };
+      if (Array.isArray(productoIds)) body.producto_ids = productoIds;
+      await postEmpleado(body);
       await get().fetchEmpleados({ silent: true });
       return { ok: true };
     } catch (err) {
@@ -79,10 +81,15 @@ export const useEmpleadosStore = create((set, get) => ({
     }
   },
 
-  /** Renombra un empleado. */
-  renombrarEmpleado: async (id, nombre) => {
+  /**
+   * Renombra un empleado y, si `productoIds` es un array (incluso []),
+   * REEMPLAZA sus productos asignados. Ausente = no toca las asignaciones.
+   */
+  renombrarEmpleado: async (id, nombre, productoIds) => {
     try {
-      await putEmpleado(id, { nombre });
+      const body = { nombre };
+      if (Array.isArray(productoIds)) body.producto_ids = productoIds;
+      await putEmpleado(id, body);
       await get().fetchEmpleados({ silent: true });
       return { ok: true };
     } catch (err) {

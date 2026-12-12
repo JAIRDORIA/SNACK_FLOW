@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Factory,
   LogOut,
   Search,
   ArrowRight,
@@ -153,27 +152,25 @@ export default function PanelProduccion() {
 
   return (
     <div className="min-h-screen bg-[#eef0f8] font-sans text-[#0f1226]">
-      <header className="sticky top-0 z-10 bg-[#0f1226] px-3.5 py-3 text-white sm:px-6">
-        <div className="mx-auto grid max-w-[1400px] gap-3 lg:grid-cols-[1fr_auto_1fr] lg:items-center">
-          <div className="flex items-center gap-3">
-            <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-gradient-to-br from-orange-500 to-amber-400">
-              <Factory size={18} aria-hidden="true" />
-            </span>
-            <div>
-              <small className="mb-0.5 block text-[11px] text-[#8b93ff]">Snack Flow · Producción</small>
-              <strong className="text-sm">Monitor de sala</strong>
+      <header className="sticky top-0 z-10 bg-[#0f1226] px-3.5 py-2 text-white sm:px-6 lg:py-3">
+        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-x-3 gap-y-2 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:gap-3">
+          <div className="flex min-w-0 items-center gap-2.5 lg:gap-3">
+            <img src="/icono.png" alt="" className="h-9 w-9 flex-none object-contain lg:h-10 lg:w-10" />
+            <div className="min-w-0">
+              <small className="mb-0.5 hidden text-[11px] text-[#8b93ff] sm:block">Snack Flow · Producción</small>
+              <strong className="block truncate text-sm">Monitor de sala</strong>
             </div>
           </div>
 
-          <nav aria-label="Secciones" className="flex justify-center">
-            <div className="inline-flex rounded-xl bg-[#1b1f3b] p-1">
+          <nav aria-label="Secciones" className="order-last w-full md:order-none md:w-auto lg:flex lg:justify-center">
+            <div className="flex rounded-xl bg-[#1b1f3b] p-1 md:inline-flex">
               {tabs.map(([id, label]) => (
                 <button
                   key={id}
                   type="button"
                   onClick={() => setTab(id)}
                   aria-current={tab === id ? 'page' : undefined}
-                  className={`min-h-[44px] rounded-lg px-5 text-sm font-semibold ${FOCO} ${
+                  className={`min-h-[38px] flex-1 rounded-lg px-4 text-sm font-semibold md:flex-none lg:min-h-[44px] lg:px-5 ${FOCO} ${
                     tab === id ? 'bg-cyan-500 text-[#0f1226]' : 'text-indigo-200 hover:bg-[#232852]'
                   }`}
                 >
@@ -183,26 +180,30 @@ export default function PanelProduccion() {
             </div>
           </nav>
 
-          <div className="flex flex-wrap items-center justify-end gap-3">
-            <div className="rounded-[10px] bg-[#1b1f3b] px-3 py-1.5 text-right">
-              <span className="block text-[10px] uppercase tracking-wider text-[#8b93ff]">Fecha de trabajo</span>
+          <div className="flex items-center gap-2 lg:justify-end lg:gap-3">
+            <div title="Fecha de trabajo" className="rounded-[10px] bg-[#1b1f3b] px-2.5 py-1.5 lg:px-3 lg:text-right">
+              <span className="sr-only text-[10px] uppercase tracking-wider text-[#8b93ff] lg:not-sr-only lg:block">
+                Fecha de trabajo
+              </span>
               <strong className="text-sm tabular-nums">{fechas.trabajo}</strong>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="hidden items-center gap-2 sm:flex" title={usuario?.nombre || 'Usuario'}>
               <span className="grid h-8 w-8 flex-none place-items-center rounded-full bg-gradient-to-br from-indigo-600 to-cyan-500 text-[11px] font-bold">
                 {iniciales(usuario?.nombre)}
               </span>
-              <strong className="max-w-[160px] truncate text-sm">{usuario?.nombre || 'Usuario'}</strong>
+              <strong className="hidden max-w-[160px] truncate text-sm lg:block">{usuario?.nombre || 'Usuario'}</strong>
             </div>
 
             <button
               type="button"
               onClick={cerrarSesion}
-              className={`inline-flex min-h-[44px] items-center gap-2 rounded-[10px] border border-[#343a7a] px-3.5 py-2 text-[13px] text-indigo-200 hover:bg-[#1b1f3b] ${FOCO}`}
+              aria-label="Cerrar sesión"
+              title="Cerrar sesión"
+              className={`inline-flex min-h-[38px] items-center gap-2 rounded-[10px] border border-[#343a7a] px-2.5 py-1.5 text-[13px] text-indigo-200 hover:bg-[#1b1f3b] lg:min-h-[44px] lg:px-3.5 lg:py-2 ${FOCO}`}
             >
               <LogOut size={16} aria-hidden="true" />
-              Cerrar sesión
+              <span className="hidden lg:inline">Cerrar sesión</span>
             </button>
           </div>
         </div>

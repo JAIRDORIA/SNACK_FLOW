@@ -590,9 +590,7 @@ export default function PanelCocina() {
     <div className="min-h-screen bg-[#eef0f8] font-sans text-[#0f1226]">
       <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-4 bg-[#0f1226] px-3.5 py-2.5 text-white sm:px-6">
         <div className="flex items-center gap-3">
-          <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-gradient-to-br from-indigo-600 to-cyan-500 font-extrabold">
-            S
-          </span>
+          <img src="/icono.png" alt="" className="h-10 w-10 flex-none object-contain" />
           <div>
             <small className="mb-0.5 block text-[11px] text-[#8b93ff]">Snack Flow · Entrega</small>
             <div className="flex items-center gap-2">

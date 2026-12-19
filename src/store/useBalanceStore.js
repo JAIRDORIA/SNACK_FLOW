@@ -113,7 +113,41 @@ fetchDetalleCorte: async (corteId) => {
   fetchResumenFuturo: async () => {
     set({ cargandoFuturo: true, errorFuturo: null })
     try {
-      // Obtener todos los cortes y filtrar el futuro
+      // 1) /cortes/balance trae `corte_futuro` calculado con TODAS sus ventas.
+      //    Se pide fresco (tras anular una venta futura los montos cambian) y se
+      //    guarda también en `balance` para que las cards queden al día.
+      //    Sin corte abierto responde 404: se usa la lógica anterior.
+      let corteFuturoBalance = null
+      try {
+        const resBalance = await getBalance()
+        set({ balance: resBalance.data })
+        corteFuturoBalance = resBalance.data?.corte_futuro ?? null
+      } catch {
+        corteFuturoBalance = null
+      }
+
+      if (corteFuturoBalance) {
+        // La lista de ventas sigue siendo la primera página (para el modal "Ver ventas").
+        const ventasRes = await getVentas(1, 100, corteFuturoBalance.id)
+        set({
+          resumenFuturo: {
+            id: corteFuturoBalance.id,
+            numero: corteFuturoBalance.numero,
+            fecha_inicio: null,
+            total_ventas: Number(corteFuturoBalance.total_ventas ?? 0),
+            total_pagado: Number(corteFuturoBalance.total_pagado ?? 0),
+            pagado_efectivo: Number(corteFuturoBalance.pagado_efectivo ?? 0),
+            pagado_transferencia: Number(corteFuturoBalance.pagado_transferencia ?? 0),
+            saldo_pendiente: Number(corteFuturoBalance.saldo_pendiente ?? 0),
+            cantidad_ventas: Number(corteFuturoBalance.cantidad_ventas ?? 0),
+          },
+          ventasFuturo: ventasRes.data?.datos || [],
+          cargandoFuturo: false,
+        })
+        return
+      }
+
+      // 2) Respaldo: obtener todos los cortes y filtrar el futuro
       const cortesRes = await getCortes()
       const cortesData = cortesRes.data?.datos || []
       const corteFuturo = cortesData.find(c => c.estado === 'futuro')

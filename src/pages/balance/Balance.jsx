@@ -38,8 +38,15 @@ export default function Balance() {
   // Campos nuevos de /cortes/balance con respaldo a los antiguos, para no
   // romper con un backend que todavía no los devuelva.
   const efectivo = balance?.efectivo_caja ?? balance?.total_efectivo ?? 0
-  const transferencias = balance?.transferencia_cuentas ?? balance?.total_transferencia ?? 0
-  const totalCaja = balance?.dinero_caja_total ?? balance?.dinero_caja_real ?? 0
+  // Corte actual vs. próximo corte: las cards muestran solo el dinero del
+  // corte actual; lo del próximo corte va como texto secundario.
+  const transferenciasCuentas = balance?.transferencia_cuentas ?? balance?.total_transferencia ?? 0
+  const transferencias = balance?.transferencia_corte ?? transferenciasCuentas
+  const totalCaja = balance?.dinero_caja_corte ?? balance?.dinero_caja_total ?? balance?.dinero_caja_real ?? 0
+  const dineroFuturo = Number(balance?.dinero_futuro ?? 0)
+  const efectivoFuturo = Number(balance?.efectivo_futuro ?? 0)
+  const efectivoCajon = balance?.efectivo_cajon_total ?? (Number(efectivo) + efectivoFuturo)
+  const transferenciaFuturo = Number(balance?.transferencia_futuro ?? 0)
   const totalVentas = balance?.total_ventas ?? 0
   const saldoPendiente = balance?.saldo_pendiente_ventas ?? 0
   const saldoInicial = balance?.saldo_inicial ?? 0
@@ -58,16 +65,27 @@ export default function Balance() {
 
   // Tarjetas KPI
   const kpiCards = [
-    { label: 'Total en caja', value: totalCaja, icon: DollarSign, ring: 'ring-emerald-500/40', iconCol: 'text-emerald-300' },
+    {
+      label: 'Total en caja', value: totalCaja, icon: DollarSign, ring: 'ring-emerald-500/40', iconCol: 'text-emerald-300',
+      hint: dineroFuturo > 0 ? `No incluye ${fmtCOP(dineroFuturo)} del próximo corte` : undefined,
+    },
     { label: 'Total en Compras', value: total_compras, icon: ShoppingCart, ring: 'ring-fuchsia-500/40', iconCol: 'text-fuchsia-300' },
     { label: 'Saldo inicial', value: saldoInicial, icon: Wallet, ring: 'ring-slate-500/40', iconCol: 'text-slate-300' },
-    { label: 'Efectivo en caja', value: efectivo, icon: Wallet, ring: 'ring-amber-500/40', iconCol: 'text-amber-300' },
+    {
+      label: 'Efectivo en caja', value: efectivo, icon: Wallet, ring: 'ring-amber-500/40', iconCol: 'text-amber-300',
+      hint: efectivoFuturo > 0
+        ? `En el cajón: ${fmtCOP(efectivoCajon)} · ${fmtCOP(efectivoFuturo)} son del próximo corte`
+        : undefined,
+    },
     {
       label: 'Transferencias',
       value: transferencias,
       icon: CreditCard,
       ring: 'ring-violet-500/40',
       iconCol: 'text-violet-300',
+      hint: transferenciaFuturo > 0
+        ? `En cuentas: ${fmtCOP(transferenciasCuentas)} · ${fmtCOP(transferenciaFuturo)} son del próximo corte`
+        : undefined,
       onClick: abrirSaldosCuentas,
       accion: (
         <>
@@ -180,6 +198,7 @@ export default function Balance() {
             iconCol={card.iconCol}
             onClick={card.onClick}
             accion={card.accion}
+            hint={card.hint}
             currency
           />
         ))}
@@ -248,12 +267,17 @@ export default function Balance() {
                   <td className="sm:px-6 sm:py-4 font-medium text-slate-700 py-2 px-4">Total pagado</td>
                   <td className="sm:px-6 sm:py-4 text-right font-semibold text-emerald-600 py-2 px-4">
                     ${(resumenFuturo.total_pagado || 0).toLocaleString('es-CO')}
+                    {resumenFuturo.pagado_efectivo != null && (
+                      <span className="block text-xs font-normal text-slate-500 mt-0.5">
+                        Efectivo {fmtCOP(resumenFuturo.pagado_efectivo)} · Transferencias {fmtCOP(resumenFuturo.pagado_transferencia)}
+                      </span>
+                    )}
                   </td>
                 </tr>
                 <tr className="border-t border-gray-100">
                   <td className="sm:px-6 sm:py-4 font-medium text-slate-700 py-2 px-4">Pendiente de pago</td>
                   <td className="sm:px-6 sm:py-4 text-right font-semibold text-amber-600 py-2 px-4">
-                    ${((resumenFuturo.total_ventas || 0) - (resumenFuturo.total_pagado || 0)).toLocaleString('es-CO')}
+                    ${(resumenFuturo.saldo_pendiente ?? ((resumenFuturo.total_ventas || 0) - (resumenFuturo.total_pagado || 0))).toLocaleString('es-CO')}
                   </td>
                 </tr>
                 <tr className="border-t border-gray-100">

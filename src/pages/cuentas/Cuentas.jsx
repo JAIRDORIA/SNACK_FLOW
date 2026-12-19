@@ -113,6 +113,9 @@ export default function Cuentas() {
             saldo,
             ingresos: Number(saldoInfo?.ingresos ?? 0),
             egresos: Number(saldoInfo?.egresos ?? 0),
+            // Parte del corte actual (retirable) y del próximo corte (se queda).
+            saldo_corte: Number(saldoInfo?.saldo_corte ?? saldo),
+            saldo_futuro: Number(saldoInfo?.saldo_futuro ?? 0),
           };
         });
 
@@ -245,14 +248,15 @@ export default function Cuentas() {
 
   const accionesFila = (cuenta) => {
     const activa = esActiva(cuenta);
-    const saldoActual = Number(cuenta?.saldo_actual ?? 0);
+    // Solo se puede retirar la parte del corte actual.
+    const disponible = Number(cuenta?.saldo_corte ?? cuenta?.saldo_actual ?? 0);
     return (
       <div className="flex items-center justify-end gap-1">
         <button
           type="button"
           onClick={() => setCuentaRetiro(cuenta)}
-          disabled={saldoActual <= 0}
-          title={saldoActual > 0 ? 'Retirar a ahorros' : 'Sin saldo disponible'}
+          disabled={disponible <= 0}
+          title={disponible > 0 ? 'Retirar a ahorros' : 'Sin saldo del corte actual para retirar'}
           aria-label={`Retirar a ahorros de la cuenta ${cuenta.nombre}`}
           className="min-h-[44px] min-w-[44px] rounded-lg flex items-center justify-center bg-white border border-slate-200 text-slate-500 transition-all hover:bg-emerald-600 hover:border-emerald-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white disabled:hover:border-slate-200 disabled:hover:text-slate-500 cursor-pointer"
         >
@@ -533,6 +537,11 @@ export default function Cuentas() {
 
                       <td className="px-4 py-3 border-b border-slate-100 text-right text-[13px] font-semibold text-slate-800 tabular-nums whitespace-nowrap">
                         ${formatoMoneda(cuenta.saldo_actual)}
+                        {cuenta.saldo_futuro > 0 && (
+                          <span className="block text-[11px] font-normal text-slate-500">
+                            Próximo corte: ${formatoMoneda(cuenta.saldo_futuro)}
+                          </span>
+                        )}
                       </td>
 
                       <td className="px-4 py-3 border-b border-slate-100 whitespace-nowrap">
@@ -631,6 +640,11 @@ export default function Cuentas() {
                     <p className="text-sm font-bold text-slate-800 tabular-nums m-0">
                       ${formatoMoneda(cuenta.saldo_actual)}
                     </p>
+                    {cuenta.saldo_futuro > 0 && (
+                      <p className="text-[11px] text-slate-500 tabular-nums m-0">
+                        Próximo corte: ${formatoMoneda(cuenta.saldo_futuro)}
+                      </p>
+                    )}
                   </div>
                 </div>
 

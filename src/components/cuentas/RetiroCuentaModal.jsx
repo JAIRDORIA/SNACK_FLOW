@@ -8,8 +8,12 @@ import { formatoMoneda } from '@/utils/formatoCifras';
 // El backend descuenta el monto del saldo de la cuenta y registra un egreso
 // con concepto "retiro". El usuario sale del token: no se envía usuario_id.
 //
+// Solo se puede retirar la parte del CORTE ACTUAL (`saldo_corte`); lo del
+// próximo corte (`saldo_futuro`) se queda en la cuenta. Si se pide más, el
+// backend responde 400 y se muestra su mensaje.
+//
 // El padre remonta el modal en cada apertura, por eso el monto se inicializa
-// con el saldo completo de la cuenta sin efectos de sincronización.
+// con el disponible del corte actual sin efectos de sincronización.
 
 const mensajeError = (err, porDefecto) =>
   err?.response?.data?.mensaje || err?.response?.data?.error || porDefecto;
@@ -21,8 +25,11 @@ export default function RetiroCuentaModal({ cuenta, onClose, onExito }) {
   const errorId = `${baseId}-error`;
 
   const saldo = Number(cuenta?.saldo_actual ?? cuenta?.saldo ?? 0);
+  // Disponible para retirar = parte del corte actual (puede venir negativa en datos viejos).
+  const disponible = Math.max(0, Number(cuenta?.saldo_corte ?? saldo));
+  const saldoFuturo = Number(cuenta?.saldo_futuro ?? 0);
 
-  const [monto, setMonto] = useState(String(saldo));
+  const [monto, setMonto] = useState(String(disponible));
   const [descripcion, setDescripcion] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
@@ -37,7 +44,7 @@ export default function RetiroCuentaModal({ cuenta, onClose, onExito }) {
   }, [guardando, onClose]);
 
   const montoNum = Number(monto);
-  const montoValido = Number.isFinite(montoNum) && montoNum > 0 && montoNum <= saldo;
+  const montoValido = Number.isFinite(montoNum) && montoNum > 0 && montoNum <= disponible;
   const montoResumen = Number.isFinite(montoNum) && montoNum > 0 ? montoNum : 0;
   const restante = Math.max(0, saldo - montoResumen);
 
@@ -51,8 +58,10 @@ export default function RetiroCuentaModal({ cuenta, onClose, onExito }) {
       setError('El monto debe ser mayor a 0.');
       return;
     }
-    if (montoNum > saldo) {
-      setError(`El monto no puede superar el saldo actual ($${formatoMoneda(saldo)}).`);
+    if (montoNum > disponible) {
+      setError(
+        `El monto no puede superar el disponible para retirar del corte actual ($${formatoMoneda(disponible)}).`,
+      );
       return;
     }
 
@@ -110,14 +119,19 @@ export default function RetiroCuentaModal({ cuenta, onClose, onExito }) {
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4 p-6 overflow-y-auto">
-          {/* Cuenta y saldo actual */}
+          {/* Disponible del corte actual y reservado del próximo corte */}
           <div className="rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-3">
             <p className="text-[11px] uppercase tracking-wide text-slate-500 m-0 leading-tight">
-              Saldo actual
+              Disponible para retirar (corte actual)
             </p>
             <p className="text-sm font-semibold text-slate-800 m-0 mt-0.5 tabular-nums">
-              ${formatoMoneda(saldo)}
+              ${formatoMoneda(disponible)}
             </p>
+            {saldoFuturo > 0 && (
+              <p className="text-[11px] text-slate-500 m-0 mt-1 tabular-nums">
+                Reservado para el próximo corte: ${formatoMoneda(saldoFuturo)} (no se retira)
+              </p>
+            )}
           </div>
 
           {/* Monto */}
@@ -132,10 +146,10 @@ export default function RetiroCuentaModal({ cuenta, onClose, onExito }) {
               <button
                 type="button"
                 onClick={() => {
-                  setMonto(String(saldo));
+                  setMonto(String(disponible));
                   setError('');
                 }}
-                disabled={guardando || saldo <= 0}
+                disabled={guardando || disponible <= 0}
                 className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded cursor-pointer"
               >
                 Todo el saldo
@@ -152,7 +166,7 @@ export default function RetiroCuentaModal({ cuenta, onClose, onExito }) {
                 id={montoId}
                 type="number"
                 min="0"
-                max={saldo}
+                max={disponible}
                 step="0.01"
                 inputMode="decimal"
                 value={monto}
@@ -172,7 +186,7 @@ export default function RetiroCuentaModal({ cuenta, onClose, onExito }) {
             </div>
             {!montoValido && monto.trim() !== '' && (
               <p className="text-[11px] text-slate-400 mt-1.5 m-0">
-                Debe ser mayor a 0 y no superar el saldo actual.
+                Debe ser mayor a 0 y no superar el disponible del corte actual.
               </p>
             )}
           </div>

@@ -10,11 +10,14 @@ import { formatoMoneda } from '@/utils/formatoCifras';
 //
 // Si el backend responde 400 (por ejemplo, sin saldo), el mensaje se muestra
 // dentro de este modal sin cerrarlo.
+//
+// Solo se retira la parte del CORTE ACTUAL de cada cuenta: `total` es lo del
+// corte actual y `totalFuturo` (dinero del próximo corte) se queda en las cuentas.
 
 const mensajeError = (err, porDefecto) =>
   err?.response?.data?.mensaje || err?.response?.data?.error || porDefecto;
 
-export default function VaciarCuentasModal({ cantidad, total, onClose, onExito }) {
+export default function VaciarCuentasModal({ cantidad, total, totalFuturo = 0, onClose, onExito }) {
   const [descripcion, setDescripcion] = useState('');
   const [procesando, setProcesando] = useState(false);
   const [error, setError] = useState('');
@@ -43,6 +46,10 @@ export default function VaciarCuentasModal({ cantidad, total, onClose, onExito }
       setResultado({
         cantidad: Number(data.cantidad ?? cantidad ?? 0),
         total: Number(data.total ?? total ?? 0),
+        // Cuentas que conservaron dinero del próximo corte.
+        retenidos: (Array.isArray(data.retiros) ? data.retiros : []).filter(
+          (r) => Number(r.saldo_futuro ?? 0) > 0,
+        ),
       });
       onExito?.(data);
     } catch (err) {
@@ -99,6 +106,26 @@ export default function VaciarCuentasModal({ cantidad, total, onClose, onExito }
               Se retiraron ${formatoMoneda(resultado.total)} de {resultado.cantidad}{' '}
               {resultado.cantidad === 1 ? 'cuenta' : 'cuentas'}
             </p>
+            {resultado.retenidos.length > 0 && (
+              <div className="mt-3 text-left rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-3">
+                <p className="text-[11px] uppercase tracking-wide text-slate-500 m-0 mb-1">
+                  Quedó en las cuentas (próximo corte)
+                </p>
+                <ul className="m-0 p-0 list-none">
+                  {resultado.retenidos.map((r) => (
+                    <li
+                      key={r.medio_pago_id}
+                      className="flex justify-between gap-3 text-xs text-slate-700 py-0.5"
+                    >
+                      <span className="truncate">{r.nombre}</span>
+                      <span className="tabular-nums font-semibold">
+                        ${formatoMoneda(r.saldo_futuro)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -120,7 +147,7 @@ export default function VaciarCuentasModal({ cantidad, total, onClose, onExito }
               </div>
               <div className="rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-3 text-right">
                 <p className="text-[11px] uppercase tracking-wide text-slate-500 m-0 leading-tight">
-                  Total a retirar
+                  Total a retirar (corte actual)
                 </p>
                 <p className="text-lg font-bold text-indigo-600 m-0 mt-0.5 tabular-nums">
                   ${formatoMoneda(total)}
@@ -131,7 +158,11 @@ export default function VaciarCuentasModal({ cantidad, total, onClose, onExito }
             <div className="flex items-start gap-2.5 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-3 mt-4">
               <AlertCircle size={16} className="text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
               <p className="text-xs text-amber-800 m-0 leading-relaxed">
-                Este dinero dejará de contar en el dinero de caja.
+                Se retira solo la parte del corte actual de cada cuenta; este dinero dejará
+                de contar en el dinero de caja.
+                {Number(totalFuturo) > 0
+                  ? ` Los $${formatoMoneda(totalFuturo)} del próximo corte se quedan en las cuentas.`
+                  : ' Lo que sea del próximo corte se queda en las cuentas.'}
               </p>
             </div>
 

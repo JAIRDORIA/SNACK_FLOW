@@ -10,11 +10,19 @@ export default function Dashboard() {
   const [currentSlide, setCurrentSlide] = useState(0)
   const carouselRef = useRef(null)
   const autoSlideRef = useRef(null)
+  // Corte actual vs. próximo corte (mismo criterio y respaldos que Balance).
+  const fmtCOP = (v) => `$${Number(v || 0).toLocaleString('es-CO')}`
+  const efectivoCorte = balance?.efectivo_caja ?? balance?.total_efectivo ?? 0
+  const transferenciasCuentas = balance?.transferencia_cuentas ?? balance?.total_transferencia ?? 0
+  const dineroFuturo = Number(balance?.dinero_futuro ?? 0)
+  const efectivoFuturo = Number(balance?.efectivo_futuro ?? 0)
+  const transferenciaFuturo = Number(balance?.transferencia_futuro ?? 0)
 const statsCards = [
     {
       title: 'Total en caja',
       // Mismos campos que Balance, con respaldo a los antiguos.
-      value: balance?.dinero_caja_total ?? balance?.dinero_caja_real ?? balance?.dinero_caja ?? 0,
+      value: balance?.dinero_caja_corte ?? balance?.dinero_caja_total ?? balance?.dinero_caja_real ?? balance?.dinero_caja ?? 0,
+      detalle: dineroFuturo > 0 ? `No incluye ${fmtCOP(dineroFuturo)} del próximo corte` : null,
       icon: Wallet,
       iconColor: '#22d3ee',
       ringColor: 'rgba(34,211,238,0.4)'
@@ -35,14 +43,20 @@ const statsCards = [
     },
     {
       title: 'Efectivo en caja',
-      value: balance?.efectivo_caja ?? balance?.total_efectivo ?? 0,
+      value: efectivoCorte,
+      detalle: efectivoFuturo > 0
+        ? `En el cajón: ${fmtCOP(balance?.efectivo_cajon_total ?? (Number(efectivoCorte) + efectivoFuturo))} · ${fmtCOP(efectivoFuturo)} son del próximo corte`
+        : null,
       icon: DollarSign,
       iconColor: '#fb923c',
       ringColor: 'rgba(251,146,60,0.4)'
     },
     {
       title: 'Transferencias',
-      value: balance?.transferencia_cuentas ?? balance?.total_transferencia ?? 0,
+      value: balance?.transferencia_corte ?? transferenciasCuentas,
+      detalle: transferenciaFuturo > 0
+        ? `En cuentas: ${fmtCOP(transferenciasCuentas)} · ${fmtCOP(transferenciaFuturo)} son del próximo corte`
+        : null,
       icon: CreditCard,
       iconColor: '#fb7185',
       ringColor: 'rgba(251,113,133,0.4)'
@@ -230,6 +244,9 @@ const statsCards = [
                 }}>
                   ${stat.value.toLocaleString('es-CO')}
                 </p>
+                {stat.detalle && (
+                  <p className="mt-1 mb-0 text-[10px] leading-tight text-white/50">{stat.detalle}</p>
+                )}
               </div>
             )
           })}
@@ -280,6 +297,9 @@ const statsCards = [
                 }}>
                   ${stat.value.toLocaleString('es-CO')}
                 </p>
+                {stat.detalle && (
+                  <p className="mt-1.5 mb-0 text-xs leading-tight text-white/50">{stat.detalle}</p>
+                )}
               </div>
             )
           })}

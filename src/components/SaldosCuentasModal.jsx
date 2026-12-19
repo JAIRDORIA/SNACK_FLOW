@@ -39,7 +39,10 @@ export default function SaldosCuentasModal({ onClose, onActualizado }) {
   const [recarga, setRecarga] = useState(0)
 
   const [total, setTotal] = useState(null)
-  // Cuentas con saldo de la última consulta sin filtro (para la confirmación).
+  // Totales globales separados: corte actual / próximo corte (respaldo: todo es del corte).
+  const [totalCorte, setTotalCorte] = useState(null)
+  const [totalFuturo, setTotalFuturo] = useState(0)
+  // Cuentas con saldo del corte actual de la última consulta sin filtro (para la confirmación).
   const [cuentasConSaldo, setCuentasConSaldo] = useState(0)
   const [datos, setDatos] = useState({ clave: null, cuentas: [], cantidad: 0 })
   const [error, setError] = useState({ clave: null, mensaje: null })
@@ -95,8 +98,15 @@ export default function SaldosCuentasModal({ onClose, onActualizado }) {
         })
         // Total global: solo se refresca con la consulta sin filtro.
         if (!buscar) {
-          setTotal(Number(data.total_transferencia ?? 0))
-          setCuentasConSaldo(lista.filter((c) => Number(c.saldo) > 0).length)
+          const totalTransferencia = Number(data.total_transferencia ?? 0)
+          const futuro = Number(
+            data.total_futuro ?? lista.reduce((s, c) => s + Number(c.saldo_futuro ?? 0), 0),
+          )
+          setTotal(totalTransferencia)
+          setTotalFuturo(futuro)
+          setTotalCorte(Number(data.total_corte ?? totalTransferencia - futuro))
+          // Solo se retira la parte del corte actual.
+          setCuentasConSaldo(lista.filter((c) => Number(c.saldo_corte ?? c.saldo) > 0).length)
         }
         setError({ clave: null, mensaje: null })
       })
@@ -141,7 +151,7 @@ export default function SaldosCuentasModal({ onClose, onActualizado }) {
           aria-labelledby="titulo-saldos-cuentas"
           tabIndex={-1}
           onClick={(e) => e.stopPropagation()}
-          className="bg-white rounded-2xl w-full max-w-lg shadow-2xl flex flex-col max-h-[85vh] outline-none"
+          className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl flex flex-col max-h-[85vh] outline-none"
         >
           {/* ── Encabezado ── */}
           <div className="px-5 sm:px-6 py-4 border-b border-slate-100">
@@ -173,12 +183,12 @@ export default function SaldosCuentasModal({ onClose, onActualizado }) {
               <button
                 type="button"
                 onClick={() => setConfirmarVaciar(true)}
-                disabled={total === null || total <= 0}
+                disabled={totalCorte === null || totalCorte <= 0}
                 title={
-                  total === null
+                  totalCorte === null
                     ? 'Cargando saldos...'
-                    : total <= 0
-                      ? 'No hay saldo para retirar'
+                    : totalCorte <= 0
+                      ? 'No hay saldo del corte actual para retirar'
                       : 'Vaciar todas las cuentas a ahorros'
                 }
                 className="mt-3 w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 text-xs sm:text-sm font-semibold hover:bg-indigo-100 transition-all disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 cursor-pointer"
@@ -195,7 +205,10 @@ export default function SaldosCuentasModal({ onClose, onActualizado }) {
             <p className="text-2xl font-bold text-[#1B1D2E] tabular-nums m-0 leading-tight">
               {total === null ? '—' : `$${formatoMoneda(total)}`}
             </p>
-            <p className="text-[11px] text-slate-500 m-0">Suma de todas las cuentas</p>
+            <p className="text-[11px] text-slate-500 m-0">
+              Suma de todas las cuentas
+              {totalFuturo > 0 && ` · $${formatoMoneda(totalFuturo)} son del próximo corte`}
+            </p>
           </div>
 
           {/* ── Buscador ── */}
@@ -266,46 +279,94 @@ export default function SaldosCuentasModal({ onClose, onActualizado }) {
                 </p>
               </div>
             ) : (
-              <div className={`divide-y divide-slate-100 ${cargando ? 'opacity-60' : ''}`}>
-                {cuentas.map((cuenta) => {
-                  const activa = esActiva(cuenta)
-                  return (
-                    <button
-                      key={cuenta.medio_pago_id}
-                      type="button"
-                      onClick={() => abrirMovimientos(cuenta)}
-                      aria-label={`Ver movimientos de ${cuenta.nombre}`}
-                      className="w-full text-left flex items-center justify-between gap-3 px-4 sm:px-6 py-3 hover:bg-indigo-50/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 cursor-pointer"
-                    >
-                      <div className="min-w-0">
-                        <p className="text-[13px] font-semibold text-slate-800 m-0 truncate">
-                          {cuenta.nombre}
-                        </p>
-                        {cuenta.titular && (
-                          <p className="text-[11px] text-slate-500 m-0 truncate">
-                            {cuenta.titular}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        {!activa && (
-                          <span className="inline-flex items-center text-[10px] rounded-full font-semibold border bg-slate-100 text-slate-500 border-slate-200 py-0.5 px-2">
-                            Inactiva
-                          </span>
-                        )}
-                        <span className="text-sm font-bold text-slate-800 tabular-nums">
-                          ${formatoMoneda(cuenta.saldo)}
-                        </span>
-                        <ChevronRight
-                          size={15}
-                          className="text-slate-300"
-                          aria-hidden="true"
-                        />
-                      </div>
-                    </button>
-                  )
-                })}
+              <div className={`overflow-x-auto ${cargando ? 'opacity-60' : ''}`}>
+                <table className="w-full text-[13px] border-collapse min-w-[480px]">
+                  <thead>
+                    <tr className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
+                      <th scope="col" className="text-left font-semibold px-4 sm:px-6 py-2">Cuenta</th>
+                      <th scope="col" className="text-right font-semibold px-2 py-2">Corte actual</th>
+                      <th scope="col" className="text-right font-semibold px-2 py-2">Próximo corte</th>
+                      <th scope="col" className="text-right font-semibold px-4 sm:px-6 py-2">Saldo en la cuenta</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cuentas.map((cuenta) => {
+                      const activa = esActiva(cuenta)
+                      const saldoCorte = Number(cuenta.saldo_corte ?? cuenta.saldo ?? 0)
+                      const saldoFuturo = Number(cuenta.saldo_futuro ?? 0)
+                      return (
+                        <tr
+                          key={cuenta.medio_pago_id}
+                          onClick={() => abrirMovimientos(cuenta)}
+                          className="border-t border-slate-100 hover:bg-indigo-50/60 transition-colors cursor-pointer"
+                        >
+                          <td className="px-4 sm:px-6 py-3 max-w-[180px]">
+                            <button
+                              type="button"
+                              onClick={() => abrirMovimientos(cuenta)}
+                              aria-label={`Ver movimientos de ${cuenta.nombre}`}
+                              className="w-full text-left flex items-center gap-1.5 min-w-0 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 cursor-pointer"
+                            >
+                              <span className="min-w-0">
+                                <span className="block font-semibold text-slate-800 truncate">
+                                  {cuenta.nombre}
+                                </span>
+                                {cuenta.titular && (
+                                  <span className="block text-[11px] text-slate-500 truncate">
+                                    {cuenta.titular}
+                                  </span>
+                                )}
+                                {!activa && (
+                                  <span className="inline-flex items-center text-[10px] rounded-full font-semibold border bg-slate-100 text-slate-500 border-slate-200 py-0.5 px-2 mt-0.5">
+                                    Inactiva
+                                  </span>
+                                )}
+                              </span>
+                              <ChevronRight size={15} className="text-slate-300 shrink-0" aria-hidden="true" />
+                            </button>
+                          </td>
+                          <td
+                            className={`px-2 py-3 text-right tabular-nums whitespace-nowrap ${
+                              saldoCorte < 0 ? 'text-rose-600 font-semibold' : 'text-slate-700'
+                            }`}
+                            title={saldoCorte < 0 ? 'Se retiró dinero del próximo corte' : undefined}
+                          >
+                            {saldoCorte < 0 ? '-' : ''}${formatoMoneda(Math.abs(saldoCorte))}
+                          </td>
+                          <td className="px-2 py-3 text-right tabular-nums whitespace-nowrap text-slate-500">
+                            ${formatoMoneda(saldoFuturo)}
+                          </td>
+                          <td className="px-4 sm:px-6 py-3 text-right tabular-nums whitespace-nowrap font-bold text-slate-800">
+                            ${formatoMoneda(cuenta.saldo)}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                  {total !== null && (
+                    <tfoot>
+                      <tr className="border-t-2 border-slate-200 bg-slate-50/60 font-bold text-slate-800">
+                        <th scope="row" className="text-left px-4 sm:px-6 py-2.5">
+                          Total{buscar ? ' (todas las cuentas)' : ''}
+                        </th>
+                        <td
+                          className={`px-2 py-2.5 text-right tabular-nums whitespace-nowrap ${
+                            totalCorte < 0 ? 'text-rose-600' : ''
+                          }`}
+                          title={totalCorte < 0 ? 'Se retiró dinero del próximo corte' : undefined}
+                        >
+                          {totalCorte < 0 ? '-' : ''}${formatoMoneda(Math.abs(totalCorte ?? 0))}
+                        </td>
+                        <td className="px-2 py-2.5 text-right tabular-nums whitespace-nowrap">
+                          ${formatoMoneda(totalFuturo)}
+                        </td>
+                        <td className="px-4 sm:px-6 py-2.5 text-right tabular-nums whitespace-nowrap">
+                          ${formatoMoneda(total)}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
               </div>
             )}
           </div>
@@ -341,7 +402,8 @@ export default function SaldosCuentasModal({ onClose, onActualizado }) {
       {confirmarVaciar && (
         <VaciarCuentasModal
           cantidad={cuentasConSaldo}
-          total={Number(total ?? 0)}
+          total={Number(totalCorte ?? total ?? 0)}
+          totalFuturo={totalFuturo}
           onClose={() => setConfirmarVaciar(false)}
           onExito={vaciadoExitoso}
         />

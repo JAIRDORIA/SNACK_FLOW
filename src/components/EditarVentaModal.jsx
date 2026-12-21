@@ -7,9 +7,9 @@ import useNuevaVentaStore from '@/store/useNuevaVentaStore' // para acceder a la
 
 export default function EditarVentaModal({ open, onClose, onVentaEditada }) {
   const {
-    ventaId, fechaEntrega, horaEntrega, direccionEntrega, detalle,
+    ventaId, corteId, corteOriginal, fechaEntrega, horaEntrega, direccionEntrega, detalle,
     cargando, cargado, error, exito,
-    cargarVenta, setFechaEntrega, setHoraEntrega, setDireccionEntrega,
+    cargarVenta, setCorteId, setFechaEntrega, setHoraEntrega, setDireccionEntrega,
     modificarProducto, eliminarProducto,
     totalActual, guardarCambios, reset, agregarItem,
     actualizarComposicionCombo,
@@ -17,8 +17,8 @@ export default function EditarVentaModal({ open, onClose, onVentaEditada }) {
     setValorDomicilio, subtotalProductos,
   } = useEditarVentaStore()
 
-  // Para el selector de productos (usamos el store de nueva venta que ya tiene los productos)
-  const { productos, combos, cargarDatos, cargarCombos } = useNuevaVentaStore()
+  // Para el selector de productos y de cortes (el store de nueva venta ya los carga)
+  const { productos, combos, cortes, cargandoDatos, cargarDatos, cargarCombos } = useNuevaVentaStore()
   const selectProductoRef = useRef(null)
   const [itemSeleccionado, setItemSeleccionado] = useState(null);
   const [cantidad, setCantidad] = useState(1)
@@ -71,6 +71,34 @@ export default function EditarVentaModal({ open, onClose, onVentaEditada }) {
     ? `El subtotal de productos no puede ser menor a lo ya pagado ($${(Number(productosPagado) || 0).toLocaleString('es-CO')})`
     : ''
   const hayErrorMontos = Boolean(errorDomicilio || errorProductos)
+
+  // ── Corte de la venta ──
+  // `cortes` trae solo abierto/futuro (misma fuente que Nueva Venta). Si el
+  // corte de la venta no está ahí, es un corte cerrado y no se ofrece cambio.
+  const corteActual = cortes.find((c) => String(c.id) === String(corteOriginal))
+  const corteFuturo = cortes.find((c) => c.estado === 'futuro')
+  const estadoCorte = corteActual?.estado
+  const corteCerrado = corteOriginal != null && cargado && !cargandoDatos && !corteActual
+  const opcionesCorte = estadoCorte === 'abierto'
+    ? [corteActual, ...(corteFuturo ? [corteFuturo] : [])]
+    : estadoCorte
+      ? [corteActual]
+      : corteCerrado
+        ? [{ id: corteOriginal, etiqueta: `#${corteOriginal} - cerrado` }]
+        : []
+  const puedeCambiarCorte = estadoCorte === 'abierto' && Boolean(corteFuturo)
+  const ayudaCorte = !cargado || cargandoDatos
+    ? ''
+    : estadoCorte === 'futuro'
+      ? 'La venta ya está en el próximo corte; no se puede devolver al corte abierto.'
+      : estadoCorte === 'abierto'
+        ? (corteFuturo
+          ? 'Puedes mover la venta del corte abierto al próximo corte.'
+          : 'No hay un próximo corte disponible.')
+        : corteCerrado
+          ? 'La venta pertenece a un corte cerrado; no se puede cambiar de corte.'
+          : ''
+
   const handleAgregarProducto = (item) => {
   if (!item) return;
 
@@ -94,7 +122,7 @@ export default function EditarVentaModal({ open, onClose, onVentaEditada }) {
   const handleGuardar = async () => {
     const ok = await guardarCambios()
     if (ok) {
-      onVentaEditada?.()
+      onVentaEditada?.(ventaId)
       setTimeout(() => {
         cerrarComposicion()
         onClose()
@@ -301,6 +329,34 @@ export default function EditarVentaModal({ open, onClose, onVentaEditada }) {
                     {domicilioPagado > 0
                       ? `Mínimo permitido: $${(Number(domicilioPagado) || 0).toLocaleString('es-CO')} (ya pagado).`
                       : 'Se suma al total y se cobra aparte de los productos.'}
+                  </p>
+                )}
+              </div>
+              <div>
+                <label htmlFor="corte-editar" className="block text-xs text-slate-500 mb-1">
+                  Corte *
+                </label>
+                <select
+                  id="corte-editar"
+                  value={corteId}
+                  onChange={(e) => setCorteId(e.target.value)}
+                  disabled={!puedeCambiarCorte || cargando || !cargado || cargandoDatos}
+                  aria-describedby={ayudaCorte ? 'corte-editar-help' : undefined}
+                  className="w-full border border-slate-300 rounded-lg text-sm text-slate-700 focus:ring-2 focus:ring-indigo-400 p-2 disabled:bg-slate-50 disabled:text-slate-500"
+                >
+                  {opcionesCorte.length === 0 ? (
+                    <option value={corteId}>{cargado && !cargandoDatos ? 'Sin corte' : 'Cargando corte...'}</option>
+                  ) : (
+                    opcionesCorte.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.etiqueta || `${c.numero} - ${c.estado}`}
+                      </option>
+                    ))
+                  )}
+                </select>
+                {ayudaCorte && (
+                  <p id="corte-editar-help" className="text-xs text-slate-400 mt-1">
+                    {ayudaCorte}
                   </p>
                 )}
               </div>

@@ -42,6 +42,7 @@ import EditarVentaModal from "@/components/EditarVentaModal";
 import { capitalizarNombre } from "@/utils/formatearTexto";
 import { formatearFechaColombia } from "@/utils/formatearFecha";
 import usePorConfirmarStore from "@/store/usePorConfirmarStore";
+import useBalanceStore from "@/store/useBalanceStore";
 import KpiCard from "@/components/KpiCard";
 import MedioPagoBadge from "@/components/MedioPagoBadge";
 import ModalCompra from "@/components/ModalCompra";
@@ -2155,13 +2156,25 @@ export default function Ventas() {
       <EditarVentaModal
         open={editarModalOpen}
         onClose={() => setEditarModalOpen(false)}
-        onVentaEditada={() => {
+        onVentaEditada={(ventaEditadaId) => {
           // Mismo criterio que al crear: refresco silencioso para no desmontar
           // la página mientras se pinta la tabla.
           setBusqueda("");
           setBusquedaInput("");
           fetchVentas(1, 20, balance?.corte_id, "", { silent: true });
           cargarIngresosCorte(); // la edición puede alterar abonos/total
+          // La venta pudo moverse al próximo corte: refrescar su detalle si está
+          // abierto y el resumen/balance del próximo corte si ya estaba cargado.
+          if (
+            ventaEditadaId != null &&
+            detalleVenta &&
+            String(detalleVenta.id) === String(ventaEditadaId)
+          ) {
+            verDetalle(ventaEditadaId);
+          }
+          const balanceCortes = useBalanceStore.getState();
+          if (balanceCortes.resumenFuturo) balanceCortes.fetchResumenFuturo();
+          else if (balanceCortes.balance) balanceCortes.fetchBalance(true);
           setEditarModalOpen(false);
         }}
       />

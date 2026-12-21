@@ -18,6 +18,7 @@ import {
   HandCoins,
   HardHat,
   Landmark,
+  ChefHat,
 } from 'lucide-react'
 
 const inventarioSubMenu = [
@@ -43,6 +44,7 @@ const secciones = [
       { id: 'ventas', label: 'Ventas', icon: ShoppingCart, path: '/ventas' },
       { id: 'compras', label: 'Compras', icon: ShoppingBag, path: '/compras' },
       { id: 'inventario', label: 'Inventario', icon: Package, hijos: inventarioSubMenu },
+      { id: 'cocina', label: 'Cocina', icon: ChefHat, path: '/cocina' },
     ],
   },
   {

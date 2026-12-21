@@ -97,13 +97,14 @@ src/
 |---|---|---|---|
 | `/login` | `Login` | público | — |
 | `/primer-corte` | `PrimerCorte` | admin | — |
-| `/cocina` | `PanelCocina` | cocina | sin sidebar |
+| `/cocina` | `PanelCocina` | cocina, admin | sin sidebar |
 | `/` | `Layout` (con `Outlet`) | admin, cajero | con sidebar/header |
 
 - **Sub-rutas de `/` (dentro del `Layout`):**
   `index → Dashboard`, `ventas`, `clientes`, `inventario/productos`, `inventario/ver`,
   `inventario/combos`, `compras`, `balance`, `cortes`, `abonos`, `prestamos`,
   `proveedores`, `auditoria`.
+- El rol **admin** también entra a `/cocina` desde el ítem "Cocina" del sidebar (sección Operaciones); vuelve con el botón "Volver al panel" sin cerrar sesión.
 - Cualquier ruta desconocida (`*`) redirige a `/login`.
 
 ---
@@ -351,10 +352,10 @@ src/utils/
 - **Usuario**: `localStorage.usuario` (JSON con `id`, `nombre`, `rol`). Patrón común:
   `JSON.parse(localStorage.getItem('usuario') || 'null')?.id`.
 - **Roles**: `admin`, `cajero`, `cocina`.
-  - `/cocina` es exclusivo del rol **cocina** (pantalla sin sidebar).
+  - `/cocina` es para **cocina** y **admin** (pantalla sin sidebar). El admin entra desde el ítem "Cocina" del sidebar y vuelve con "Volver al panel".
   - `/` es para **admin** y **cajero**.
   - `RutaAdminPrincipal` limita acciones al admin principal (`id === 1`).
-- **Inactividad**: `useInactivityTimer()` (5 min por defecto) cierra sesión automáticamente.
+- **Inactividad**: `useInactivityTimer()` (5 min por defecto) cierra sesión automáticamente; se desactiva para `cocina`, `produccion` y en `/cocina` (también para admin).
 - **401**: el interceptor de respuesta limpia la sesión y redirige a `/login`.
 
 ---
@@ -419,3 +420,5 @@ src/utils/
 **Nota (corte actual vs. próximo corte, 2026-12-19, rama `feature/error_proxcorte`):** las cards de caja muestran solo el dinero del **corte actual** y el del próximo corte como texto secundario. `Balance.jsx` pasa `hint` a `KpiCard` ("Total en caja" = `dinero_caja_corte`, "Efectivo en caja" = `efectivo_caja`, "Transferencias" = `transferencia_corte`, con respaldos a los campos viejos); `Dashboard.jsx` hace lo mismo con un campo `detalle` en `statsCards`. `useBalanceStore.fetchResumenFuturo` toma los totales de `balance.corte_futuro` (todas las ventas, sin paginar) y cae a la lógica anterior si no viene; Balance muestra el pagado desglosado (efectivo · transferencias) y el pendiente con `saldo_pendiente`. `SaldosCuentasModal.jsx` pasa a tabla Cuenta | Corte actual (`saldo_corte`, rojo con title si es negativo) | Próximo corte (`saldo_futuro`) | Saldo en la cuenta, con fila de totales (`total_corte`/`total_futuro`/`total_transferencia`); "Vaciar" se habilita y cuenta cuentas por `saldo_corte`. `Cuentas.jsx` guarda `saldo_corte`/`saldo_futuro` y habilita "Retirar a ahorros" con `saldo_corte`; `RetiroCuentaModal` limita el retiro al disponible del corte actual; `VaciarCuentasModal` recibe `totalFuturo` y lista lo que quedó por cuenta (`retiros[].saldo_futuro`). Contrato completo en `SnackFlow_contexto (1).md` §14.
 
 **Nota (mover venta al próximo corte, 2026-12-20, rama `feature/corte_edit`):** `PUT /ventas/<id>/detalle` acepta `corte_id` opcional (ausente o igual al actual = no cambia; entero > 0 distinto mueve la venta `pendiente` del corte abierto al próximo corte futuro; el backend resuelve abonos/movimientos/saldo/auditoría). `useEditarVentaStore` carga `corte_id` desde `GET /ventas/<id>/detalle` (`corteId`/`corteOriginal`) y lo envía en el mismo guardado. `EditarVentaModal` agrega el select "Corte *" con `cortes` de `useNuevaVentaStore` (misma fuente que Nueva Venta): en corte abierto ofrece abierto y próximo corte; en futuro o cerrado muestra el actual y lo deshabilita. Errores 400/404 muestran el `mensaje` del backend. Tras guardar, `Ventas.jsx` refresca silenciosamente el listado, el KPI de ingresos, el detalle abierto si coincide y `useBalanceStore.fetchResumenFuturo`/`fetchBalance(true)` si ya estaba cargado. Contrato en `SnackFlow_contexto (1).md` §15.
+
+**Nota (pago al domiciliario antes de entregar, 2026-12-21):** en el modal detalle venta, la sección violeta **Domicilio → Pago al domiciliario** agrega el botón `Motorbike` "Pagar domiciliario" (deshabilitado si `domicilio_compra_completa`), que abre `ModalCompra` con `ventaFija`. El botón `Entregar` del pie y el `Sí, entregar` del modal de confirmación quedan bloqueados mientras la venta tenga `valor_domicilio > 0` sin pago completo al domiciliario (`bloqueoEntregaPorDomicilio`, datos del detalle, la fila o `GET /pedidos-cocina/por-confirmar`); el modal de confirmación ofrece "Pagar domiciliario". `ModalCompra` acepta `zIndex` para quedar sobre el detalle (`z-[70]`) y al guardar se refresca el detalle abierto, el listado y el aviso por confirmar. Detalle en `SnackFlow_contexto (1).md` §16.

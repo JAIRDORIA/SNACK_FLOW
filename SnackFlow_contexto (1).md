@@ -228,3 +228,16 @@ Rama `feature/error_proxcorte` (desde `origin/main`). El backend (`back_delis`, 
 - **Balance / Dashboard:** "Total en caja" = `dinero_caja_corte ?? dinero_caja_total ?? dinero_caja_real` (Dashboard además `?? dinero_caja`), con "No incluye $X del próximo corte" si `dinero_futuro > 0`. "Efectivo en caja" = `efectivo_caja` con "En el cajón: $total · $futuro son del próximo corte". "Transferencias" = `transferencia_corte ?? transferencia_cuentas ?? total_transferencia` con "En cuentas: $cuentas · $futuro son del próximo corte". En Balance el texto va en la prop `hint` de `KpiCard` (ya existía); en Dashboard, campo `detalle` de `statsCards`.
 - **Resumen del próximo corte:** `fetchResumenFuturo` pide `/cortes/balance` fresco (también actualiza `balance`) y, si trae `corte_futuro`, arma `resumenFuturo` con él (`fecha_inicio: null`, + `pagado_efectivo`, `pagado_transferencia`, `saldo_pendiente`, `cantidad_ventas`). Respaldo (404 sin corte abierto o sin `corte_futuro`): la lógica anterior (`GET /cortes/` + primera página de ventas; `total_pagado = saldo_inicial`). La lista `ventasFuturo` del modal "Ver ventas" sigue siendo la **primera página de 100**.
 - **Cuentas:** el retiro (botón, máximo, valor por defecto y "Todo el saldo") usa `saldo_corte`; lo del próximo corte se muestra como reservado y no se retira. `MovimientosCuentaModal` no cambió.
+
+---
+
+## 15. Mover una venta al próximo corte desde Editar Venta (2026-12-20)
+
+Rama `feature/corte_edit` (desde `origin/main`). El backend (`feature/cambios_ped`) acepta `corte_id` opcional en `PUT /ventas/<id>/detalle`:
+
+- **Body:** `{ detalle, valor_domicilio?, direccion_entrega, corte_id? }`. `corte_id` ausente o igual al corte actual de la venta = no cambia el corte; entero > 0 distinto mueve la venta del **corte abierto** al **corte futuro** (solo ventas `pendiente`; no se puede devolver de futuro a abierto). El backend resuelve abonos, `movimientos_caja`, `saldo_inicial` y auditoría; el front solo envía `corte_id`.
+- **Detalle:** `GET /ventas/<id>/detalle` ya devuelve `corte_id`; `useEditarVentaStore` lo carga en `corteId`/`corteOriginal` y lo reenvía en el PUT. La respuesta 200 trae el detalle actualizado (incluye el nuevo `corte_id`).
+- **Selector:** `EditarVentaModal` agrega "Corte *" usando `cortes` de `useNuevaVentaStore` (abierto/futuro). Venta en corte abierto: permite elegir entre el abierto actual y el próximo corte. Venta en corte futuro o cerrado: muestra su corte actual y deshabilita el cambio.
+- **Errores:** 400/404 del PUT muestran el `mensaje` del backend.
+- **Refresco:** tras guardar, `Ventas.jsx` refresca silenciosamente el listado y el KPI de ingresos, el detalle abierto si corresponde, y `useBalanceStore.fetchResumenFuturo` (o `fetchBalance(true)`) si el resumen/balance ya estaba cargado.
+- **Cocina:** el panel no filtra por corte; sin cambios.

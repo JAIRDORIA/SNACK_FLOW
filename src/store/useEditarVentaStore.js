@@ -48,6 +48,10 @@ const bogotaAUtc = (fecha, hora) => {
 const useEditarVentaStore = create((set, get) => ({
   // Datos de la venta
   ventaId: null,
+  // Corte de la venta: `corteOriginal` es el que devolvió GET /ventas/<id>/detalle
+  // y `corteId` el seleccionado en el modal (solo abierto -> próximo corte).
+  corteId: '',
+  corteOriginal: null,
   fechaEntrega: '',
   horaEntrega: '',
   // Dirección propia del pedido (ventas.direccion_entrega). No es la dirección
@@ -69,6 +73,7 @@ const useEditarVentaStore = create((set, get) => ({
 
   // Setters
   setVentaId: (id) => set({ ventaId: id }),
+  setCorteId: (id) => set({ corteId: id == null ? '' : String(id) }),
   setFechaEntrega: (f) => set({ fechaEntrega: f }),
   setHoraEntrega: (h) => set({ horaEntrega: h }),
   setDireccionEntrega: (d) => set({ direccionEntrega: d ?? '' }),
@@ -76,14 +81,17 @@ const useEditarVentaStore = create((set, get) => ({
 
   // Cargar datos de la venta a editar
   cargarVenta: async (id) => {
-    set({ cargando: true, cargado: false, error: null, exito: false })
+    set({ cargando: true, cargado: false, error: null, exito: false, corteId: '', corteOriginal: null })
     try {
       const res = await getVentaDetalle(id)
       const data = res.data
       const { fecha, hora } = utcABogota(data.fecha_entrega)
       const valorDomicilio = Number(data.valor_domicilio) || 0
+      const corteVenta = Number(data.corte_id) || null
       set({
         ventaId: id,
+        corteId: corteVenta != null ? String(corteVenta) : '',
+        corteOriginal: corteVenta,
         fechaEntrega: fecha,
         horaEntrega: hora,
         direccionEntrega: data.direccion_entrega ?? '',
@@ -163,7 +171,7 @@ const useEditarVentaStore = create((set, get) => ({
   // Guardar cambios
   guardarCambios: async () => {
     const {
-      ventaId, fechaEntrega, horaEntrega, direccionEntrega, detalle,
+      ventaId, corteId, corteOriginal, fechaEntrega, horaEntrega, direccionEntrega, detalle,
       valorDomicilio, valorDomicilioOriginal, domicilioPagado, productosPagado,
       cargado, cargando,
     } = get()
@@ -244,10 +252,24 @@ const useEditarVentaStore = create((set, get) => ({
       // null/'' = borrarla (cocina vuelve a usar la del cliente).
       body.direccion_entrega = String(direccionEntrega || '').trim() || null
 
+      // El backend solo mueve la venta si corte_id es distinto al actual y la
+      // venta está en el corte abierto; igual al actual = no cambia el corte.
+      const corteNum = Number(corteId)
+      const corteEnviado = Number.isInteger(corteNum) && corteNum > 0 ? corteNum : null
+      if (corteEnviado) body.corte_id = corteEnviado
+
       const resDetalle = await axios.put(`/ventas/${ventaId}/detalle`, body)
       const direccionGuardada = resDetalle.data?.direccion_entrega ?? ''
+      const corteRespuesta = Number(resDetalle.data?.corte_id)
+      const corteGuardado = Number.isInteger(corteRespuesta) && corteRespuesta > 0
+        ? corteRespuesta
+        : (corteEnviado ?? corteOriginal)
       // Reflejar de inmediato el valor normalizado por el backend (trim/null).
-      set({ direccionEntrega: direccionGuardada })
+      set({
+        direccionEntrega: direccionGuardada,
+        corteId: corteGuardado != null ? String(corteGuardado) : '',
+        corteOriginal: corteGuardado ?? null,
+      })
 
       // El PUT /ventas/<id> del backend guarda la cadena tal cual (sin
       // convertir), así que aquí se envía ya en UTC.
@@ -279,6 +301,8 @@ const useEditarVentaStore = create((set, get) => ({
   // Reset
   reset: () => set({
     ventaId: null,
+    corteId: '',
+    corteOriginal: null,
     fechaEntrega: '',
     horaEntrega: '',
     direccionEntrega: '',

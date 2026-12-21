@@ -238,12 +238,12 @@ export default function Ventas() {
     if (!detalleVenta) return;
     const onKey = (e) => {
       if (e.key !== "Escape") return;
-      if (pagoVenta || mostrarComprobante || entregarId) return;
+      if (pagoVenta || mostrarComprobante || entregarId || ventaDomicilio) return;
       setDetalleVenta(null);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [detalleVenta, pagoVenta, mostrarComprobante, entregarId]);
+  }, [detalleVenta, pagoVenta, mostrarComprobante, entregarId, ventaDomicilio]);
 
   // Carga inicial + refresco cada 30 s (silencioso, sin spinner).
   // Se pausa con la pestaña oculta para no gastar peticiones.
@@ -595,6 +595,71 @@ export default function Ventas() {
     Boolean(detalleVenta) &&
     valorDomicilioDetalle > 0 &&
     pagoDomiciliario != null;
+
+  // Abre el modal de compra en categoría Domicilio (pago al domiciliario).
+  const abrirPagoDomiciliario = (venta) => {
+    fetchProveedoresActivos();
+    setVentaDomicilio({
+      id_venta: venta.id_venta,
+      nombre_cliente: venta.nombre_cliente,
+      valor_domicilio: venta.valor_domicilio,
+      domicilio_pendiente_compra: venta.domicilio_pendiente_compra,
+    });
+  };
+
+  // Datos del bloqueo si la venta tiene domicilio y aún no se le pagó completo
+  // al domiciliario; null si se puede marcar como entregada.
+  const bloqueoEntregaPorDomicilio = (id) => {
+    if (id == null) return null;
+    const mismo = (a, b) => String(a) === String(b);
+
+    if (detalleVenta && mismo(detalleVenta.id, id)) {
+      if (valorDomicilioDetalle <= 0 || domiciliarioPagado) return null;
+      return {
+        id_venta: detalleVenta.id,
+        nombre_cliente: detalleVenta.nombre_cliente,
+        valor_domicilio: valorDomicilioDetalle,
+        domicilio_pendiente_compra: pendienteDomiciliario,
+      };
+    }
+
+    const venta = ventas.find(
+      (v) => mismo(v.id_venta, id) || mismo(v.id, id),
+    );
+    if (venta) {
+      const valor = Number(venta.valor_domicilio) || 0;
+      if (valor <= 0 || venta.domicilio_compra_completa === true) return null;
+      return {
+        id_venta: venta.id_venta,
+        nombre_cliente: venta.nombre_cliente,
+        valor_domicilio: valor,
+        domicilio_pendiente_compra: Math.max(
+          0,
+          Number(venta.domicilio_pendiente_compra) || 0,
+        ),
+      };
+    }
+
+    const pedido = pedidosPorConfirmar.find((p) => mismo(p.id, id));
+    if (pedido) {
+      const valor = Number(pedido.valor_domicilio) || 0;
+      if (valor <= 0 || pedido.domicilio_compra_completa === true) return null;
+      return {
+        id_venta: pedido.id,
+        nombre_cliente: pedido.nombre_cliente,
+        valor_domicilio: valor,
+        domicilio_pendiente_compra: Math.max(
+          0,
+          Number(pedido.domicilio_pendiente_compra) || 0,
+        ),
+      };
+    }
+
+    return null;
+  };
+
+  const bloqueoConfirmar = bloqueoEntregaPorDomicilio(entregarId);
+  const bloqueoDetalle = bloqueoEntregaPorDomicilio(detalleVenta?.id);
 
   return (
     <div className="flex-1 bg-gray-50 p-8">
@@ -1063,15 +1128,7 @@ export default function Ventas() {
                               disabled={Boolean(v.domicilio_compra_completa)}
                               title={v.domicilio_compra_completa ? "Domicilio ya pagado" : "Pagar domicilio"}
                               aria-label={`Pagar el domicilio de la venta ${v.id_venta}`}
-                              onClick={() => {
-                                fetchProveedoresActivos();
-                                setVentaDomicilio({
-                                  id_venta: v.id_venta,
-                                  nombre_cliente: v.nombre_cliente,
-                                  valor_domicilio: v.valor_domicilio,
-                                  domicilio_pendiente_compra: v.domicilio_pendiente_compra,
-                                });
-                              }}
+                              onClick={() => abrirPagoDomiciliario(v)}
                               className="w-8 h-8 rounded-lg flex items-center justify-center bg-white border border-slate-200 text-slate-500 transition-all hover:bg-violet-600 hover:border-violet-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-white disabled:hover:border-slate-200 disabled:hover:text-slate-500"
                             >
                               <Motorbike size={15} />
@@ -1300,7 +1357,7 @@ export default function Ventas() {
             </p>
             <p
 
-              className="text-sm text-slate-500 leading-relaxed mb-8"
+              className="text-sm text-slate-500 leading-relaxed mb-4"
             >
               La venta{" "}
               <span className="font-semibold text-indigo-600">
@@ -1308,10 +1365,36 @@ export default function Ventas() {
               </span>{" "}
               pasará a estado <strong>Entregada</strong>. ¿Confirmas?
             </p>
-            <br />
-            <span className="text-xs text-amber-600">
-              Se descontarán los productos del inventario.
-            </span>
+            {bloqueoConfirmar ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-left mb-4">
+                <p className="text-xs font-semibold text-amber-800 m-0 flex items-center gap-1.5">
+                  <Motorbike size={14} aria-hidden="true" />
+                  Debes pagar al domiciliario antes de marcarla como entregada
+                </p>
+                <p className="text-[11px] text-amber-700 m-0 mt-1 tabular-nums">
+                  Falta pagar: $
+                  {bloqueoConfirmar.domicilio_pendiente_compra.toLocaleString(
+                    "es-CO",
+                  )}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEntregarId(null);
+                    abrirPagoDomiciliario(bloqueoConfirmar);
+                  }}
+                  className="mt-2.5 inline-flex items-center justify-center gap-2 w-full min-h-[40px] border border-violet-200 rounded-xl text-sm font-semibold text-violet-700 bg-white hover:bg-violet-50 transition-colors px-3"
+                  style={{ cursor: "pointer" }}
+                >
+                  <Motorbike size={15} aria-hidden="true" />
+                  Pagar domiciliario
+                </button>
+              </div>
+            ) : (
+              <span className="text-xs text-amber-600">
+                Se descontarán los productos del inventario.
+              </span>
+            )}
             <div className="flex gap-3">
               <button
                 onClick={() => setEntregarId(null)}
@@ -1323,9 +1406,14 @@ export default function Ventas() {
               </button>
               <button
                 onClick={() => entregarVenta(entregarId)}
-                disabled={entregando}
+                disabled={entregando || Boolean(bloqueoConfirmar)}
+                title={
+                  bloqueoConfirmar
+                    ? "Debes pagar al domiciliario primero"
+                    : undefined
+                }
 
-                className="flex-1 border-none rounded-xl bg-emerald-500 text-white text-sm font-semibold hover:bg-emerald-600 transition-all shadow-sm hover:shadow-md disabled:opacity-70 pt-3 pb-3"
+                className="flex-1 border-none rounded-xl bg-emerald-500 text-white text-sm font-semibold hover:bg-emerald-600 transition-all shadow-sm hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed pt-3 pb-3"
               >
                 {entregando ? "Guardando..." : "Sí, entregar"}
               </button>
@@ -1543,6 +1631,41 @@ export default function Ventas() {
                             </>
                           )}
                         </p>
+                        {!ventaAnulada && (
+                          <button
+                            type="button"
+                            disabled={domiciliarioPagado}
+                            title={
+                              domiciliarioPagado
+                                ? "Domicilio ya pagado al domiciliario"
+                                : "Pagar al domiciliario"
+                            }
+                            aria-label={`Pagar al domiciliario la venta ${detalleVenta.id}`}
+                            onClick={() =>
+                              abrirPagoDomiciliario({
+                                id_venta: detalleVenta.id,
+                                nombre_cliente: detalleVenta.nombre_cliente,
+                                valor_domicilio: valorDomicilioDetalle,
+                                domicilio_pendiente_compra: pendienteDomiciliario,
+                              })
+                            }
+                            className="mt-2 inline-flex items-center justify-center gap-2 min-h-[38px] w-full border border-violet-200 rounded-xl text-xs font-semibold text-violet-700 bg-white hover:bg-violet-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 transition-colors px-3 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white"
+                            style={{
+                              cursor: domiciliarioPagado ? "not-allowed" : "pointer",
+                            }}
+                          >
+                            <Motorbike size={15} aria-hidden="true" />
+                            {domiciliarioPagado
+                              ? "Domicilio pagado"
+                              : "Pagar domiciliario"}
+                          </button>
+                        )}
+                        {!ventaAnulada && !domiciliarioPagado && (
+                          <p className="text-[11px] text-amber-700 m-0 mt-1.5">
+                            Paga al domiciliario para poder marcar la venta como
+                            entregada.
+                          </p>
+                        )}
                         {ventaAnulada && pagoDomiciliario > 0 && (
                           <p className="text-[11px] text-slate-400 m-0 mt-1">
                             La venta está anulada, pero la compra del domicilio no se
@@ -1777,13 +1900,21 @@ export default function Ventas() {
 
                 <div className="flex flex-wrap items-center justify-end gap-2.5">
                   {/* Entregar: misma regla que la tabla (solo pendientes).
-                      Reutiliza el modal de confirmación de entrega. */}
+                      Bloqueado mientras no se le haya pagado al domiciliario. */}
                   {detalleVenta.estado === "pendiente" && (
                     <button
                       type="button"
                       onClick={() => setEntregarId(detalleVenta.id)}
-                      className="inline-flex items-center justify-center gap-2 min-h-[44px] border border-emerald-200 rounded-xl text-sm font-semibold text-emerald-700 bg-white hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 transition-colors px-4"
-                      style={{ cursor: "pointer" }}
+                      disabled={Boolean(bloqueoDetalle)}
+                      title={
+                        bloqueoDetalle
+                          ? "Debes pagar al domiciliario antes de marcarla como entregada"
+                          : undefined
+                      }
+                      className="inline-flex items-center justify-center gap-2 min-h-[44px] border border-emerald-200 rounded-xl text-sm font-semibold text-emerald-700 bg-white hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 transition-colors px-4 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:bg-white"
+                      style={{
+                        cursor: bloqueoDetalle ? "not-allowed" : "pointer",
+                      }}
                     >
                       <CircleCheckBig size={16} aria-hidden="true" />
                       Entregar
@@ -2132,10 +2263,20 @@ export default function Ventas() {
           compra={null}
           proveedores={proveedoresActivos}
           ventaFija={ventaDomicilio}
+          zIndex={detalleVenta ? 80 : 50}
           onClose={() => setVentaDomicilio(null)}
           onGuardar={async (data, medioPago) => {
             await crearCompra(data, medioPago);
             fetchVentas(pagina, 20, balance?.corte_id, busqueda, { silent: true });
+            fetchPorConfirmar({ silent: true });
+            // Si el detalle de esa venta está abierto, refrescarlo para que
+            // cambie el estado del pago al domiciliario y se habilite Entregar.
+            if (
+              detalleVenta &&
+              String(detalleVenta.id) === String(data.venta_id)
+            ) {
+              verDetalle(detalleVenta.id);
+            }
           }}
         />
       )}

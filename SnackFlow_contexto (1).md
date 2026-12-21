@@ -74,13 +74,13 @@ Documento de traspaso para continuar el desarrollo en otra conversación. Proyec
 - Solo el admin principal (`id == 1`) puede crear usuarios nuevos.
 - **Cambio de diseño clave:** `token_requerido` ahora **rechaza al rol `cocina` con 403 por defecto**. Así, todas las rutas existentes quedan cerradas para cocina sin tener que tocarlas una por una.
 - `token_requerido_cocina` + `rol_requerido(['cocina','admin'])` son los únicos decoradores que sí dejan pasar a `cocina` — solo se usan en las rutas del panel de pedidos.
-- Frontend: `RutaProtegida` en `App.jsx` acepta `rolesPermitidos` y redirige según el rol; el login redirige a `/cocina` o `/` según `res.data.usuario.rol`.
+- Frontend: `RutaProtegida` en `App.jsx` acepta `rolesPermitidos` y redirige según el rol; el login redirige a `/cocina` o `/` según `res.data.usuario.rol`. La ruta `/cocina` acepta `['cocina', 'admin']`: el admin entra desde el ítem **Cocina** del sidebar (sección Operaciones) y vuelve con el botón **"Volver al panel"** sin cerrar sesión.
 - El objeto `usuario` vive en `localStorage`, no en un store. Patrón usado en todo el código nuevo: `JSON.parse(localStorage.getItem('usuario') || 'null')?.id`.
 - Claves de sesión en `localStorage`: **`access_token`** (JWT) y **`usuario`** (JSON con `id`, `nombre`, `rol`). Cualquier código que cierre sesión debe borrar exactamente esas dos claves.
 - `Login.jsx`: si ya hay `access_token`, redirige según el rol (`cocina` → `/cocina`, resto → `/`) usando `replace`. Por eso entrar a `/login` con sesión iniciada no muestra el formulario: hay que cerrar sesión o borrar el `localStorage`.
 - `api/axios.js`: el interceptor de respuesta ante un **401** limpia la sesión y manda a `/login`, **excepto** en `/auth/login` (ahí el 401 significa credenciales incorrectas y debe mostrarse el mensaje). El **403** no cierra sesión (es permiso denegado, como el de `cocina` en rutas del admin).
+- **Inactividad:** `useInactivityTimer()` en `RutaProtegida` recibe `activo`; se desactiva para `cocina`, `produccion` y cuando la ruta es `/cocina` (así el admin tampoco pierde la sesión mientras usa el panel de cocina).
 - **Pendiente:**
-  - `useInactivityTimer()` corre en toda `RutaProtegida` y cerraría la sesión del panel de cocina tras 5 min sin clics. Se resolverá agregándole un parámetro de activación (`useInactivityTimer(rol !== 'cocina')`) para que solo aplique a `admin` y `cajero`.
   - Confirmar cuánto dura el JWT en el backend (si es de 1 hora, un turno completo de cocina lo vencería a la mitad aunque el temporizador esté desactivado, y el interceptor de 401 cerraría la sesión). Opciones: token más largo solo para el rol `cocina`, o refresh token.
 
 ## 7. Panel de Pedidos (cocina) — construido
@@ -98,13 +98,12 @@ Marcar "Entregar" desde el panel de cocina **no** descuenta inventario ni cambia
 
 ### Frontend (construido)
 - **Archivos:** `src/pages/pedidos/panelcocina.jsx` (pantalla), `src/store/Usepedidoscocinastore.js` (estado, acción de entregar y polling/auto-refresco), `src/api/pedidoscocinaapi.js` (GET pedidos, PUT entregar).
-- **Ruta:** `/cocina` en `App.jsx`, envuelta en `RutaProtegida rolesPermitidos={['cocina']}` y **sin** `Layout`. El login redirige al rol `cocina` a esta ruta; un `cocina` que intente entrar a `/` es devuelto a `/cocina`.
+- **Ruta:** `/cocina` en `App.jsx`, envuelta en `RutaProtegida rolesPermitidos={['cocina', 'admin']}` y **sin** `Layout`. El login redirige al rol `cocina` a esta ruta; un `cocina` que intente entrar a `/` es devuelto a `/cocina`. El admin entra desde el ítem **Cocina** del sidebar (`src/components/sidebar.jsx`, sección Operaciones) y ve el panel completo (incluido "Entregar").
 - **Estilos:** solo Tailwind, sin archivos CSS aparte.
 - **Datos que muestra por pedido:** código (es el `id` del backend), celular, dirección y `saldo_pendiente` (el mismo valor en la card y en el modal; sin precios por producto), junto con el detalle de productos/combos.
-- **Header:** chip con el texto "Cocina" y botón **"Cerrar sesión"** accesible sin sidebar. `cerrarSesion` borra `access_token` y `usuario` y navega a `/login` con `replace`.
+- **Header:** chip con el texto "Cocina" y botón **"Cerrar sesión"** accesible sin sidebar. `cerrarSesion` borra `access_token` y `usuario` y navega a `/login` con `replace`. Si el usuario es `admin`, además se muestra **"Volver al panel"** (`navigate('/')`) para regresar sin cerrar sesión.
 
 ### Pendiente del panel
-- Que la sesión de `cocina` no se cierre por inactividad (ver sección 6).
 - Confirmar la duración del JWT para turnos largos (ver sección 6).
 
 
@@ -241,3 +240,15 @@ Rama `feature/corte_edit` (desde `origin/main`). El backend (`feature/cambios_pe
 - **Errores:** 400/404 del PUT muestran el `mensaje` del backend.
 - **Refresco:** tras guardar, `Ventas.jsx` refresca silenciosamente el listado y el KPI de ingresos, el detalle abierto si corresponde, y `useBalanceStore.fetchResumenFuturo` (o `fetchBalance(true)`) si el resumen/balance ya estaba cargado.
 - **Cocina:** el panel no filtra por corte; sin cambios.
+
+---
+
+## 16. Pago al domiciliario antes de marcar "Entregada" (2026-12-21)
+
+Regla espejo del backend (`back_delis` §19): una venta con `valor_domicilio > 0` no se puede marcar como `entregada` hasta completar el pago al domiciliario (`domicilio_compra_completa === true`).
+
+- **Modal detalle venta (`Ventas.jsx`):** dentro de la tarjeta violeta **Domicilio → Pago al domiciliario** se agregó el botón `Motorbike` **"Pagar domiciliario"** (se deshabilita con "Domicilio pagado" cuando `domicilio_compra_completa`), reutilizando `ModalCompra` con `ventaFija` vía `abrirPagoDomiciliario()`. Si el pago no está completo se muestra el aviso "Paga al domiciliario para poder marcar la venta como entregada" y el botón `Entregar` del pie queda `disabled` (con `title`).
+- **Modal confirmar entrega (`entregarId`):** `bloqueoEntregaPorDomicilio(id)` busca el estado en el detalle abierto, en la fila `ventas` (campos `domicilio_compra_completa`/`domicilio_pendiente_compra`) o en `pedidosPorConfirmar` (mismos campos que ahora devuelve `GET /pedidos-cocina/por-confirmar`). Si hay bloqueo, "Sí, entregar" queda deshabilitado y el modal muestra "Falta pagar: $X" con botón **"Pagar domiciliario"** que abre `ModalCompra`.
+- **`ModalCompra`:** acepta prop `zIndex` (default 50) para abrirse sobre el detalle (`z-[70]`); `Ventas.jsx` pasa `80` cuando el detalle está abierto. Al guardar una compra de domicilio se refresca el listado, `fetchPorConfirmar` y el detalle abierto (`verDetalle`), habilitando `Entregar` cuando corresponda.
+- **Escape:** el detalle no se cierra con Escape mientras `ventaDomicilio` está abierto.
+- **Backend:** el `PUT /ventas/<id>` con `estado=entregada` responde 400 con `mensaje` si falta el pago; el front ya lo muestra en el `alert` de `entregarVenta`.

@@ -109,7 +109,8 @@ function SelectorVentaDomicilio({ value, onChange, disabled }) {
 
 // `ventaFija`: venta ya elegida (botón de moto en Ventas). Bloquea la categoría en
 // "domicilio" y la venta; el monto sugerido es lo que falta por pagar.
-export default function ModalCompra({ compra, proveedores, ventaFija = null, onClose, onGuardar }) {
+// `zIndex`: permite apilarlo por encima del modal de detalle de venta (z-[70]).
+export default function ModalCompra({ compra, proveedores, ventaFija = null, zIndex = 50, onClose, onGuardar }) {
   const { cuentas, cargado: cuentasCargadas, cargarCuentas } = useMediosPagoStore()
 
   const [form, setForm] = useState({
@@ -244,7 +245,7 @@ export default function ModalCompra({ compra, proveedores, ventaFija = null, onC
   const focusOut = (e) => { e.target.style.border = '1.5px solid #e2e8f0'; e.target.style.background = '#fafafa' }
 
   return (
-    <div className="p-4" style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 }}>
+    <div className="p-4" style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex }}>
       <style>{estilosModal}</style>
       <div className="modal-inner modal-card" style={{ background: '#ffffff', borderRadius: '20px', width: '100%', maxWidth: '480px', boxShadow: '0 24px 64px rgba(0,0,0,0.14)', fontFamily: "'Montserrat','Poppins',sans-serif" }}>
 

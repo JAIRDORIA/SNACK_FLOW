@@ -586,6 +586,8 @@ export default function PanelCocina() {
   navigate('/login', { replace: true })
 };
 
+  const esAdmin = usuario?.rol === 'admin';
+
   return (
     <div className="min-h-screen bg-[#eef0f8] font-sans text-[#0f1226]">
       <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-4 bg-[#0f1226] px-3.5 py-2.5 text-white sm:px-6">
@@ -623,6 +625,15 @@ export default function PanelCocina() {
             <span className="h-[7px] w-[7px] rounded-full bg-green-500" />
             {data.total_pendientes} pendientes
           </span>
+          {esAdmin && (
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className={`rounded-[10px] bg-indigo-600 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-indigo-500 ${FOCO}`}
+            >
+              Volver al panel
+            </button>
+          )}
           <button
             type="button"
             onClick={cerrarSesion}

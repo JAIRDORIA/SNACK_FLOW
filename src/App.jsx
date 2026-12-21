@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import Layout from './components/layout'
 import Dashboard from '@/pages/dashboard/Dashboard'
 import Login from '@/pages/login/Login'
@@ -27,9 +27,12 @@ function RutaProtegida({ children, rolesPermitidos }) {
   const token = localStorage.getItem('access_token')
   // El rol se lee SIEMPRE (antes del hook, para respetar las reglas de hooks).
   // Sin usuario o con rol desconocido el temporizador queda activo; se desactiva
-  // para 'cocina' y 'produccion', que mantienen su pantalla abierta todo el turno.
+  // para 'cocina' y 'produccion', que mantienen su pantalla abierta todo el turno,
+  // y también para cualquier rol mientras esté en el panel de cocina.
   const rol = JSON.parse(localStorage.getItem('usuario') || 'null')?.rol
-  useInactivityTimer(undefined, rol !== 'cocina' && rol !== 'produccion')
+  const location = useLocation()
+  const enCocina = location.pathname === '/cocina'
+  useInactivityTimer(undefined, rol !== 'cocina' && rol !== 'produccion' && !enCocina)
 
   if (!token) return <Navigate to="/login" replace />
 
@@ -69,11 +72,12 @@ function App() {
           }
         />
 
-        {/* Panel de cocina: sin Layout, sin sidebar, sin modulos de SnackFlow */}
+        {/* Panel de cocina: sin Layout, sin sidebar, sin modulos de SnackFlow.
+            Admin también puede entrar (desde el ítem Cocina del sidebar) sin cerrar sesión. */}
         <Route
           path="/cocina"
           element={
-            <RutaProtegida rolesPermitidos={['cocina']}>
+            <RutaProtegida rolesPermitidos={['cocina', 'admin']}>
               <PanelCocina />
             </RutaProtegida>
           }

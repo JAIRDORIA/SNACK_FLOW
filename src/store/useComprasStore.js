@@ -25,14 +25,15 @@ const useComprasStore = create((set, get) => ({
   corteIdFiltro: null,
   busqueda:      '',   // <- nuevo
   categoriaFiltro: '', // '' = todas | 'insumo' | 'domicilio' (filtra en el servidor)
+  proveedorFiltro: '', // '' = todos | id del proveedor (filtra en el servidor)
   cortes:        [],
 
-  // `categoria` undefined = conserva el filtro actual (los refrescos no lo pierden).
-  fetchCompras: async (pagina = 1, limite = 5, corteId = null, busqueda = '', categoria = get().categoriaFiltro) => {
-    set({ cargando: true, error: null, corteIdFiltro: corteId, busqueda, categoriaFiltro: categoria })
+  // `categoria`/`proveedorId` undefined = conserva el filtro actual (los refrescos no lo pierden).
+  fetchCompras: async (pagina = 1, limite = 5, corteId = null, busqueda = '', categoria = get().categoriaFiltro, proveedorId = get().proveedorFiltro) => {
+    set({ cargando: true, error: null, corteIdFiltro: corteId, busqueda, categoriaFiltro: categoria, proveedorFiltro: proveedorId })
     const id = ++ultimaPeticion
     try {
-      const res = await getCompras(pagina, limite, corteId, busqueda, categoria)
+      const res = await getCompras(pagina, limite, corteId, busqueda, categoria, proveedorId)
       if (id !== ultimaPeticion) return
       const raw = res.data
       set({

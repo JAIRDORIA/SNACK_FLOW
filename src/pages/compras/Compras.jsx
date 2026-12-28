@@ -156,10 +156,7 @@ export default function Compras() {
   const fmt = (v) => new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(v)
   const fmtFecha = (f) => f ? new Date(f).toLocaleDateString('es-CO', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'
 
-  const lista = compras.filter(c => {
-    const matchP = !filtroProveedor || c.id_proveedor === Number(filtroProveedor)
-    return matchP
-  })
+  const lista = compras
 
   const cantidadCompras = resumen?.cantidad_compras ?? 0
   const totalCompras = resumen?.total_gastado ?? 0
@@ -251,14 +248,22 @@ export default function Compras() {
             {panelFiltro && (
               <div className="p-5" style={{ position: 'absolute', top: 'calc(100% + 8px)', left: 0, background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', minWidth: '240px', boxShadow: '0 10px 25px rgba(0,0,0,0.1)', zIndex: 40 }}>
                 <p className="mt-0 mr-0 mb-2 ml-0" style={{ fontSize: '11px', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Proveedor</p>
-                <select value={filtroProveedor} onChange={e => setFiltroProveedor(e.target.value)}
+                <select value={filtroProveedor} onChange={e => {
+                  const value = e.target.value
+                  setFiltroProveedor(value)
+                  fetchCompras(1, limite, corteIdFiltro, busqueda, categoriaFiltro, value)
+                }}
                   className="py-2 px-3" style={{ width: '100%', border: '1px solid #e2e8f0', borderRadius: '8px', fontSize: '13px', outline: 'none', cursor: 'pointer', fontFamily: 'inherit' }}>
                   <option value="">Todos los proveedores</option>
                   {proveedoresActivos.map(p => <option key={p.id_proveedor} value={p.id_proveedor}>{p.nombre}</option>)}
                 </select>
                 {nFiltros > 0 && (
                   <div className="mt-4 pt-4" style={{ borderTop: '1px solid #f1f5f9' }}>
-                    <button onClick={() => { setFiltroProveedor(''); setPanelFiltro(false) }}
+                    <button onClick={() => {
+                      setFiltroProveedor('')
+                      setPanelFiltro(false)
+                      fetchCompras(1, limite, corteIdFiltro, busqueda, categoriaFiltro, '')
+                    }}
                       className="p-0" style={{ background: 'none', border: 'none', color: '#ef4444', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
                       Limpiar filtros
                     </button>

@@ -252,3 +252,14 @@ Regla espejo del backend (`back_delis` §19): una venta con `valor_domicilio > 0
 - **`ModalCompra`:** acepta prop `zIndex` (default 50) para abrirse sobre el detalle (`z-[70]`); `Ventas.jsx` pasa `80` cuando el detalle está abierto. Al guardar una compra de domicilio se refresca el listado, `fetchPorConfirmar` y el detalle abierto (`verDetalle`), habilitando `Entregar` cuando corresponda.
 - **Escape:** el detalle no se cierra con Escape mientras `ventaDomicilio` está abierto.
 - **Backend:** el `PUT /ventas/<id>` con `estado=entregada` responde 400 con `mensaje` si falta el pago; el front ya lo muestra en el `alert` de `entregarVenta`.
+
+---
+
+## 17. Filtro por proveedor en Compras en el servidor (2026-12-22)
+
+El panel de Filtros de `Compras.jsx` filtraba por proveedor con `compras.filter(...)` sobre la página ya recibida. Como la lista está paginada en servidor, `total`/`total_paginas` seguían siendo los de todas las compras y el usuario debía pasar páginas vacías hasta encontrar las del proveedor.
+
+- **API:** `getCompras(pagina, limite, corteId, busqueda, categoria, proveedorId)` agrega `proveedor_id` a la query cuando hay proveedor seleccionado.
+- **Store (`useComprasStore`):** nuevo `proveedorFiltro`; `fetchCompras` lo guarda y lo conserva por defecto en búsqueda, cambios de categoría/corte, paginación y refrescos tras crear/editar/eliminar.
+- **UI (`Compras.jsx`):** el select de proveedor llama a `fetchCompras(1, ...)` con el proveedor y se eliminó el `filter` local (`const lista = compras`). “Limpiar filtros” limpia el proveedor y recarga desde página 1. `Mostrando X de Y` y la paginación ahora corresponden al filtro aplicado.
+- **Contrato backend:** `GET /compras/?proveedor_id=N` (ver `back_delis` §20 de `SnackFlow_contexto (1).md`). El `resumen` de KPIs sigue siendo global del corte.

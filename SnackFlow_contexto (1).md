@@ -100,7 +100,7 @@ Marcar "Entregar" desde el panel de cocina **no** descuenta inventario ni cambia
 - **Archivos:** `src/pages/pedidos/panelcocina.jsx` (pantalla), `src/store/Usepedidoscocinastore.js` (estado, acción de entregar y polling/auto-refresco), `src/api/pedidoscocinaapi.js` (GET pedidos, PUT entregar).
 - **Ruta:** `/cocina` en `App.jsx`, envuelta en `RutaProtegida rolesPermitidos={['cocina', 'admin']}` y **sin** `Layout`. El login redirige al rol `cocina` a esta ruta; un `cocina` que intente entrar a `/` es devuelto a `/cocina`. El admin entra desde el ítem **Cocina** del sidebar (`src/components/sidebar.jsx`, sección Operaciones) y ve el panel completo (incluido "Entregar").
 - **Estilos:** solo Tailwind, sin archivos CSS aparte.
-- **Datos que muestra por pedido:** código (es el `id` del backend), celular, dirección y `saldo_pendiente` (el mismo valor en la card y en el modal; sin precios por producto), junto con el detalle de productos/combos.
+- **Datos que muestra por pedido:** código (es el `id` del backend), celular, dirección (o el badge **"Recoge en el local"** cuando `pedido.recoge_en_local` es `true`) y `saldo_pendiente` (el mismo valor en la card y en el modal; sin precios por producto), junto con el detalle de productos/combos.
 - **Header:** chip con el texto "Cocina" y botón **"Cerrar sesión"** accesible sin sidebar. `cerrarSesion` borra `access_token` y `usuario` y navega a `/login` con `replace`. Si el usuario es `admin`, además se muestra **"Volver al panel"** (`navigate('/')`) para regresar sin cerrar sesión.
 
 ### Pendiente del panel
@@ -263,3 +263,38 @@ El panel de Filtros de `Compras.jsx` filtraba por proveedor con `compras.filter(
 - **Store (`useComprasStore`):** nuevo `proveedorFiltro`; `fetchCompras` lo guarda y lo conserva por defecto en búsqueda, cambios de categoría/corte, paginación y refrescos tras crear/editar/eliminar.
 - **UI (`Compras.jsx`):** el select de proveedor llama a `fetchCompras(1, ...)` con el proveedor y se eliminó el `filter` local (`const lista = compras`). “Limpiar filtros” limpia el proveedor y recarga desde página 1. `Mostrando X de Y` y la paginación ahora corresponden al filtro aplicado.
 - **Contrato backend:** `GET /compras/?proveedor_id=N` (ver `back_delis` §20 de `SnackFlow_contexto (1).md`). El `resumen` de KPIs sigue siendo global del corte.
+
+---
+
+## 18. Combo congelado visible en el panel de cocina (2026-12-30, rama `cambio_congelado`)
+
+`venta_detalle` **no** tiene columna para la variante frito/congelado: el backend solo guarda `nombre_producto`, `precio_unitario` y (si es personalizado) `combo_productos`, y `GET /pedidos-cocina/` devuelve `items[].nombre` desde `nombre_producto`. Por eso, al agregar un combo con el botón **Congelado**, `nuevaVentaModal` envía `nombre_producto: "<nombre> (Congelado)"`; ese nombre llega tal cual a cocina, a Ventas y al comprobante, y se conserva al editar la venta (el `PUT /ventas/<id>/detalle` reenvía `nombre_producto`).
+
+- `useNuevaVentaStore.agregarItem`: la identidad de un combo de catálogo ahora incluye también `nombre_producto`, para que frito y congelado no se fusionen en una sola línea si `precio_frito === precio_congelado`.
+- `panelcocina.jsx`: `ItemsPedido` agrega el chip **CONGELADO** (cyan) junto a `COMBO`/`PERSONALIZADO` cuando el nombre del combo termina en `(Congelado)`.
+- Limitación: las ventas de combos congelados creadas **antes** de este cambio no tienen la marca en `nombre_producto` y se ven igual que antes. Si se quiere una variante explícita en BD, habría que agregar una columna/flag en `venta_detalle` (backend) y en el payload de ventas.
+- La ruta "editar productos del combo" (sub-modal de composición) sigue sin selector frito/congelado; solo los botones Frito/Congelado de la búsqueda marcan la variante.
+
+---
+
+## 19. Flechas de día anterior/siguiente en el panel de cocina (2026-12-30, rama `cambio_congelado`)
+
+- `panelcocina.jsx`: el selector de fecha del header queda entre dos botones de 40×40 con `ChevronLeft`/`ChevronRight` de `lucide-react` (`aria-label` "Día anterior"/"Día siguiente"). Ambos llaman `setFecha(sumarDias(data.fecha, ±1))`.
+- `sumarDias` opera sobre `"YYYY-MM-DD"` al mediodía UTC (`setUTCDate`) para evitar corrimientos de zona; si `data.fecha` viene vacío usa `hoyBogota()` (calculado con `Intl` en `America/Bogota`).
+- `Usepedidoscocinastore.cargar`: contador `secuenciaPedidos` para descartar respuestas viejas cuando se pulsa varias veces seguidas o coincide con el polling (también evita que un `cargando: false` atrasado apague el spinner de la petición vigente).
+
+---
+
+## 20. Dirección obligatoria, recogida en el local y confirmación de dirección (2026-12-30, rama `cambio_congelado`)
+
+### Contrato backend (rama `cambio_recoge_local` en `back_delis`)
+- Columna nueva `ventas.recoge_en_local TINYINT(1) NOT NULL DEFAULT 0` (migración `migracion_ventas_recoge_en_local.sql`, idempotente con rollback; **correr antes** de desplegar el backend).
+- `POST /ventas/` acepta `recoge_en_local` booleano estricto (default `false`). Si es `true`: guarda `direccion_entrega = NULL`, no copia dirección al cliente y responde 400 si `valor_domicilio > 0`.
+- `GET /ventas/`, `GET /ventas/<id>/detalle` y `GET /pedidos-cocina/` devuelven `recoge_en_local` booleano. `PUT /ventas/<id>/detalle` no lo modifica (se conserva al editar).
+
+### Frontend
+- **`useNuevaVentaStore`:** estado `recogeEnLocal` + `setRecogeEnLocal` (al activarlo limpia `valorDomicilio` y `abonoDomicilio`); `totalDomicilio()`/`totalAbonadoDomicilio()` devuelven 0 con recogida; `setDireccionCliente` precarga `direccionEntrega` con la dirección registrada y resetea `recogeEnLocal`; nueva acción `validarVenta()` (usada por `registrarVenta` y por el modal antes de confirmar) con **dirección obligatoria** salvo recogida; `setErrorMsg`. El payload envía `recoge_en_local` y, con recogida, `valor_domicilio: 0` y sin `direccion_entrega`.
+- **`nuevaVentaModal.jsx`:** el campo **Dirección \*** queda siempre visible (precargado y editable; se eliminó el toggle "Cambiar/Agregar dirección" y "Restablecer"). Checkbox **"El cliente pasa a buscar el pedido al local"** dentro del bloque del cliente: deshabilita la dirección, oculta y limpia el bloque "Valor del domicilio". Al pulsar "Registrar venta" se valida y se abre un **modal de confirmación de dirección/recogida** (`z-[60]`, estilo modal existente) con "Cancelar" (vuelve al formulario) y "Confirmar y registrar"; Escape/overlay cierran solo la confirmación.
+- **`panelcocina.jsx`:** `DatosCliente` muestra el badge "Recoge en el local" en lugar de `📍 dirección` cuando `pedido.recoge_en_local`.
+- **`Ventas.jsx`:** el header del detalle muestra `· Recoge en el local` en lugar de `direccion_entrega` cuando `detalleVenta.recoge_en_local`.
+- El modal de edición de venta no expone el checkbox de recogida; el backend conserva el valor.

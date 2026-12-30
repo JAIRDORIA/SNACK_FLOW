@@ -4,6 +4,10 @@ import { getPedidosCocina, entregarPedidoCocina } from '../api/pedidoscocinaapi'
 const mensajeError = (e, porDefecto) =>
   e?.response?.data?.error || e?.response?.data?.mensaje || porDefecto;
 
+// Contador para descartar respuestas viejas si el usuario cambia de fecha
+// rápido (flechas de día anterior/siguiente) o coincide con el polling.
+let secuenciaPedidos = 0;
+
 export const usePedidosCocinaStore = create((set, get) => ({
   fecha: null, // null = hoy (lo resuelve el backend en hora Colombia)
   data: { fecha: null, pedidos: [], total_pendientes: 0, total_entregados: 0 },
@@ -13,15 +17,18 @@ export const usePedidosCocinaStore = create((set, get) => ({
 
   // silencioso = true en el polling: no muestra el spinner ni borra el error de una acción
   cargar: async ({ silencioso = false } = {}) => {
+    const idPeticion = ++secuenciaPedidos;
     if (!silencioso) set({ cargando: true });
     try {
       const res = await getPedidosCocina(get().fecha);
+      if (idPeticion !== secuenciaPedidos) return; // llegó tarde: hay otra más reciente
       set({ data: res.data, error: null });
     } catch (e) {
+      if (idPeticion !== secuenciaPedidos) return;
       // En el polling un fallo puntual (ej. cold start de Render) no debe tapar los datos ya cargados
       set({ error: mensajeError(e, 'No se pudo actualizar los pedidos') });
     } finally {
-      if (!silencioso) set({ cargando: false });
+      if (!silencioso && idPeticion === secuenciaPedidos) set({ cargando: false });
     }
   },
 

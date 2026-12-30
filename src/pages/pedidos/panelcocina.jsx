@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { usePedidosCocinaStore } from '../../store/Usepedidoscocinastore';
 
 const POLLING_MS = 30000;
@@ -67,6 +68,27 @@ const diaMes = (fechaLocal) => {
   return { dia: String(Number(d)), mes: MESES[Number(m) - 1] || '' };
 };
 
+// "YYYY-MM-DD" de hoy en hora Colombia (el panel trabaja con fechas locales).
+const hoyBogota = () => {
+  const partes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Bogota',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  const valor = (tipo) => partes.find((p) => p.type === tipo)?.value || '';
+  return `${valor('year')}-${valor('month')}-${valor('day')}`;
+};
+
+// Suma (o resta) días a una fecha "YYYY-MM-DD". Se opera al mediodía UTC
+// para que ningún cambio de offset mueva el día.
+const sumarDias = (fecha, delta) => {
+  const base = /^\d{4}-\d{2}-\d{2}$/.test(fecha || '') ? fecha : hoyBogota();
+  const d = new Date(`${base}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
+};
+
 // "14:30" / "14:30:00" / "2026-09-29 14:30:00" / "2026-09-29T14:30:00" -> "2:30 pm" (hora normal 12h)
 const formatearHora12 = (hora) => {
   if (!hora) return '';
@@ -116,8 +138,14 @@ function DatosCliente({ pedido }) {
     <span className="flex min-w-0 flex-col">
       <strong className="text-[20px]">{pedido.nombre_cliente}</strong>
       {pedido.celular && <small className="text-[18px] text-[#0f1226]">📞 {pedido.celular}</small>}
-      {pedido.direccion && (
-        <small className="break-words text-[18px] text-[#0f1226]">📍 {pedido.direccion}</small>
+      {pedido.recoge_en_local ? (
+        <span className="mt-0.5 self-start whitespace-nowrap rounded-full bg-cyan-100 px-2.5 py-0.5 text-[15px] font-extrabold text-cyan-800">
+          Recoge en el local
+        </span>
+      ) : (
+        pedido.direccion && (
+          <small className="break-words text-[18px] text-[#0f1226]">📍 {pedido.direccion}</small>
+        )
       )}
     </span>
   );
@@ -169,6 +197,10 @@ function Saldo({ valor, etiqueta, grande = false, compacto = false }) {
 
 // `grande` = true agranda las letras (se usa en el modal de detalle).
 // Las cards lo dejan en false y mantienen su tamaño actual.
+// La variante congelada viaja en el nombre del combo ("… (Congelado)"):
+// venta_detalle no tiene columna propia para frito/congelado.
+const esComboCongelado = (it) => /\(congelado\)\s*$/i.test(it?.nombre || '');
+
 function ItemsPedido({ items, expandirTodo = false, grande = false }) {
   const [abiertos, setAbiertos] = useState({});
   const alternar = (id) => setAbiertos((a) => ({ ...a, [id]: !a[id] }));
@@ -227,6 +259,9 @@ function ItemsPedido({ items, expandirTodo = false, grande = false }) {
                   </span>
                   {it.personalizado && (
                     <span className={`${chipBase} bg-red-100 text-red-700`}>PERSONALIZADO</span>
+                  )}
+                  {esComboCongelado(it) && (
+                    <span className={`${chipBase} bg-cyan-100 text-cyan-700`}>CONGELADO</span>
                   )}
                 </span>
                 <span className="flex items-baseline gap-2">
@@ -606,15 +641,38 @@ export default function PanelCocina() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <label className="flex items-center gap-2 text-xs text-[#8b93ff]">
-            Fecha
-            <input
-              type="date"
-              value={data.fecha || ''}
-              onChange={(e) => setFecha(e.target.value)}
-              className={`rounded-lg border border-[#343a7a] bg-[#1b1f3b] px-2.5 py-1.5 text-white [color-scheme:dark] ${FOCO}`}
-            />
-          </label>
+          <div className="flex items-center gap-2">
+            <label htmlFor="fecha-cocina" className="text-xs text-[#8b93ff]">
+              Fecha
+            </label>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setFecha(sumarDias(data.fecha, -1))}
+                aria-label="Día anterior"
+                title="Día anterior"
+                className={`grid h-10 w-10 place-items-center rounded-lg border border-[#343a7a] bg-[#1b1f3b] text-white transition-colors hover:bg-[#252a52] ${FOCO}`}
+              >
+                <ChevronLeft size={18} aria-hidden="true" />
+              </button>
+              <input
+                id="fecha-cocina"
+                type="date"
+                value={data.fecha || ''}
+                onChange={(e) => setFecha(e.target.value)}
+                className={`rounded-lg border border-[#343a7a] bg-[#1b1f3b] px-2.5 py-1.5 text-white [color-scheme:dark] ${FOCO}`}
+              />
+              <button
+                type="button"
+                onClick={() => setFecha(sumarDias(data.fecha, 1))}
+                aria-label="Día siguiente"
+                title="Día siguiente"
+                className={`grid h-10 w-10 place-items-center rounded-lg border border-[#343a7a] bg-[#1b1f3b] text-white transition-colors hover:bg-[#252a52] ${FOCO}`}
+              >
+                <ChevronRight size={18} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
           <span className="inline-flex items-center gap-2 rounded-[10px] bg-[#1b1f3b] px-3.5 py-2 text-[13px] font-semibold">
             <b className="grid h-[22px] min-w-[22px] place-items-center rounded-full bg-cyan-500 px-1.5 text-xs">
               {data.total_entregados}

@@ -1469,13 +1469,22 @@ export default function Ventas() {
                     <strong className="font-semibold text-slate-800">
                       {capitalizarNombre(detalleVenta.nombre_cliente)}
                     </strong>
-                    {detalleVenta.direccion_entrega && (
+                    {detalleVenta.recoge_en_local ? (
                       <>
                         <span className="text-slate-300 mx-1.5">·</span>
-                        <span className="text-slate-500">
-                          {detalleVenta.direccion_entrega}
+                        <span className="text-cyan-700 font-medium">
+                          Recoge en el local
                         </span>
                       </>
+                    ) : (
+                      detalleVenta.direccion_entrega && (
+                        <>
+                          <span className="text-slate-300 mx-1.5">·</span>
+                          <span className="text-slate-500">
+                            {detalleVenta.direccion_entrega}
+                          </span>
+                        </>
+                      )
                     )}
                   </p>
                 </div>

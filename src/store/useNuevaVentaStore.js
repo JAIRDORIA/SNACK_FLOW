@@ -38,11 +38,13 @@ export const useNuevaVentaStore = create((set, get) => ({
   fechaEntrega: '',
   horaEntrega: '',
   observacion: '',
-  // Dirección SOLO para esta venta (opcional). No modifica la del cliente.
+  // Dirección SOLO para esta venta. No modifica la del cliente.
   direccionEntrega: '',
   // Dirección registrada del cliente seleccionado, para poder comparar y no
   // congelar una copia cuando el admin no la cambió.
   direccionClienteRegistrada: '',
+  // El cliente pasa a buscar el pedido al local: sin dirección y sin domicilio.
+  recogeEnLocal: false,
   detalle: [],
   //conAbono: false,
   //montoAbono: 0,
@@ -208,11 +210,13 @@ export const useNuevaVentaStore = create((set, get) => ({
     const { detalle } = get()
     return detalle.reduce((acc, item) => acc + item.cantidad * item.precio_unitario, 0)
   },
-  totalDomicilio: () => Number(get().valorDomicilio) || 0,
+  totalDomicilio: () =>
+    get().recogeEnLocal ? 0 : Number(get().valorDomicilio) || 0,
   totalAbonadoProductos: () => {
     return get().abonosIniciales.reduce((sum, a) => sum + (Number(a.monto) || 0), 0)
   },
-  totalAbonadoDomicilio: () => Number(get().abonoDomicilio.monto) || 0,
+  totalAbonadoDomicilio: () =>
+    get().recogeEnLocal ? 0 : Number(get().abonoDomicilio.monto) || 0,
   totalAbonado: () => {
     return get().totalAbonadoProductos() + get().totalAbonadoDomicilio()
   },
@@ -295,11 +299,35 @@ export const useNuevaVentaStore = create((set, get) => ({
   setFechaEntrega: (fecha) => set({ fechaEntrega: fecha }),
   setHoraEntrega: (hora) => set({ horaEntrega: hora }),
   setObservacion: (obs) => set({ observacion: obs }),
+  setErrorMsg: (msg) => set({ errorMsg: msg ?? '' }),
   setDireccionEntrega: (dir) => set({ direccionEntrega: dir ?? '' }),
-  // Al cambiar de cliente se limpia la dirección del pedido para no arrastrar
-  // la de un cliente anterior, y se guarda la registrada del nuevo cliente.
+  // Al cambiar de cliente se precarga la dirección registrada del nuevo cliente
+  // (editable para este pedido) y se reinicia la recogida en el local.
   setDireccionCliente: (dir) =>
-    set({ direccionClienteRegistrada: dir ?? '', direccionEntrega: '' }),
+    set({
+      direccionClienteRegistrada: dir ?? '',
+      direccionEntrega: dir ?? '',
+      recogeEnLocal: false,
+    }),
+  setRecogeEnLocal: (valor) => {
+    const activo = Boolean(valor)
+    if (!activo) {
+      set({ recogeEnLocal: false })
+      return
+    }
+    // Recoger en el local: sin dirección y sin domicilio (el backend exige
+    // valor_domicilio = 0 cuando recoge_en_local es true).
+    set({
+      recogeEnLocal: true,
+      valorDomicilio: 0,
+      abonoDomicilio: {
+        monto: 0,
+        medio_pago: '',
+        medio_pago_id: null,
+        observacion: '',
+      },
+    })
+  },
   //setConAbono: (val) => set({ conAbono: val }),
   //setMontoAbono: (monto) => set({ montoAbono: monto }),
   //setMedioPago: (medio) => set({ medioPago: medio }),
@@ -328,9 +356,10 @@ export const useNuevaVentaStore = create((set, get) => ({
         if (nuevoItem.tipo === 'combo') {
           if (item.combo_id !== nuevoItem.combo_id) return false
 
-          // Combos de catálogo: mismo combo y mismo precio.
+          // Combos de catálogo: mismo combo, mismo precio y mismo nombre
+          // (`` (Congelado) `` distingue la variante aunque el precio coincida).
           if (nuevoItem.combo_id !== null && nuevoItem.combo_id !== undefined) {
-            return true
+            return (item.nombre_producto || '') === (nuevoItem.nombre_producto || '')
           }
 
           // Combos personalizados: mismo nombre y misma composición.
@@ -405,6 +434,7 @@ export const useNuevaVentaStore = create((set, get) => ({
       observacion: '',
       direccionEntrega: '',
       direccionClienteRegistrada: '',
+      recogeEnLocal: false,
       detalle: [],
       abonosIniciales: [],
       valorDomicilio: 0,
@@ -420,30 +450,31 @@ export const useNuevaVentaStore = create((set, get) => ({
     })
   },
 
-  // Enviar venta
-  registrarVenta: async () => {
-    const { clienteId, corteId, fechaEntrega, horaEntrega, observacion, detalle,
-            abonosIniciales, direccionEntrega, direccionClienteRegistrada,
-            abonoDomicilio } = get()
+  // Valida el formulario antes de registrar (también la usa el modal antes de
+  // abrir la confirmación de dirección). Devuelve el mensaje de error o ''.
+  validarVenta: () => {
+    const {
+      clienteId, corteId, fechaEntrega, detalle, abonosIniciales,
+      direccionEntrega, recogeEnLocal, abonoDomicilio,
+    } = get()
     const subtotalProductos = get().subtotalProductos()
     const valorDomicilio = get().totalDomicilio()
     const montoDomicilio = Number(abonoDomicilio.monto) || 0
-    const total = subtotalProductos + valorDomicilio
-    const totalRedondeado = Math.round(total * 100) / 100
-    // Validaciones
+
     if (!clienteId || !corteId || !fechaEntrega || detalle.length === 0) {
-      set({ errorMsg: 'Completa todos los campos requeridos (cliente, corte, fecha, al menos un producto).' })
-      return false
+      return 'Completa todos los campos requeridos (cliente, corte, fecha, al menos un producto).'
+    }
+    // Dirección obligatoria salvo que el cliente pase a buscar al local.
+    if (!recogeEnLocal && !(direccionEntrega || '').trim()) {
+      return 'La dirección es obligatoria (o marca que el cliente pasa a buscar el pedido al local).'
     }
     // Tope por tipo: los abonos de productos no pueden pasar el subtotal de
     // productos ni el abono de domicilio el valor del domicilio.
     if (get().totalAbonadoProductos() > subtotalProductos) {
-      set({ errorMsg: 'La suma de los abonos de productos no puede superar el subtotal de productos.' })
-      return false
+      return 'La suma de los abonos de productos no puede superar el subtotal de productos.'
     }
     if (montoDomicilio > valorDomicilio) {
-      set({ errorMsg: 'El abono de domicilio no puede superar el valor del domicilio.' })
-      return false
+      return 'El abono de domicilio no puede superar el valor del domicilio.'
     }
     // Ningún medio de pago viene preseleccionado en el modal: si hay filas de
     // abono, hay que elegir medio antes de registrar. Luego, toda transferencia
@@ -453,17 +484,33 @@ export const useNuevaVentaStore = create((set, get) => ({
       (a) => !a.medio_pago
     ) || (montoDomicilio > 0 && !abonoDomicilio.medio_pago)
     if (faltaMedioPago) {
-      set({ errorMsg: 'Debes seleccionar un medio de pago' })
-      return false
+      return 'Debes seleccionar un medio de pago'
     }
 
     const abonoSinCuenta = abonosIniciales.some(
       (a) => Number(a.monto) > 0 && !medioPagoValido(a)
     ) || (montoDomicilio > 0 && !medioPagoValido(abonoDomicilio))
     if (abonoSinCuenta) {
-      set({ errorMsg: 'Selecciona la cuenta de transferencia' })
+      return 'Selecciona la cuenta de transferencia'
+    }
+    return ''
+  },
+
+  // Enviar venta
+  registrarVenta: async () => {
+    const { clienteId, corteId, fechaEntrega, horaEntrega, observacion, detalle,
+            abonosIniciales, direccionEntrega, direccionClienteRegistrada,
+            abonoDomicilio, recogeEnLocal } = get()
+    const errorValidacion = get().validarVenta()
+    if (errorValidacion) {
+      set({ errorMsg: errorValidacion })
       return false
     }
+    const subtotalProductos = get().subtotalProductos()
+    const valorDomicilio = get().totalDomicilio()
+    const montoDomicilio = Number(abonoDomicilio.monto) || 0
+    const total = subtotalProductos + valorDomicilio
+    const totalRedondeado = Math.round(total * 100) / 100
 
     set({ enviando: true, errorMsg: '' })
 
@@ -476,7 +523,8 @@ export const useNuevaVentaStore = create((set, get) => ({
       corte_id: Number(corteId),
       fecha_entrega: fechaFormateada,
       total: totalRedondeado,
-      valor_domicilio: Math.round(valorDomicilio * 100) / 100,
+      valor_domicilio: recogeEnLocal ? 0 : Math.round(valorDomicilio * 100) / 100,
+      recoge_en_local: recogeEnLocal,
       observacion: observacion?.trim() || null, 
       detalle: detalle.map((d) => {
         const item = {
@@ -518,8 +566,9 @@ export const useNuevaVentaStore = create((set, get) => ({
     // registrada del cliente (ignorando mayúsculas y espacios extra), NO se
     // envía: la cocina seguirá usando la dirección del cliente y no se
     // congela una copia en la venta.
+    // Si el cliente recoge en el local no se envía dirección alguna.
     const normalizar = (s) => (s || '').trim().toLowerCase().replace(/\s+/g, ' ')
-    const dirPedido = (direccionEntrega || '').trim()
+    const dirPedido = recogeEnLocal ? '' : (direccionEntrega || '').trim()
     if (dirPedido && normalizar(dirPedido) !== normalizar(direccionClienteRegistrada)) {
       payload.direccion_entrega = dirPedido
     }

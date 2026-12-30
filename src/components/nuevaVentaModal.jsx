@@ -9,6 +9,8 @@ import {
   Info,
   Pencil,
   Minus,
+  MapPin,
+  Store,
 } from "lucide-react";
 import useNuevaVentaStore from "@/store/useNuevaVentaStore";
 import useBalanceStore from "@/store/useBalanceStore";
@@ -68,12 +70,17 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
     direccionEntrega,
     direccionClienteRegistrada,
     setDireccionEntrega,
-    setDireccionCliente
+    setDireccionCliente,
+    recogeEnLocal,
+    setRecogeEnLocal,
+    validarVenta,
+    setErrorMsg,
   } = useNuevaVentaStore();
   const { balance, fetchBalance } = useBalanceStore();
   const [clienteNombre, setClienteNombre] = useState('')
   const [clienteIdentificacion, setClienteIdentificacion] = useState('')
-  const [editandoDireccion, setEditandoDireccion] = useState(false)
+  // Confirmación de dirección (o recogida en el local) antes de registrar.
+  const [confirmarDireccionOpen, setConfirmarDireccionOpen] = useState(false)
   // Errores por fila de abono (índice → mensaje). Se pasan al selector.
   const [erroresAbonos, setErroresAbonos] = useState([])
   // Domicilio: se maneja aparte del abono de productos.
@@ -138,7 +145,7 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
       cargarCombos();
       fetchBalance();
       setCrearClienteOpen(false);
-      setEditandoDireccion(false);
+      setConfirmarDireccionOpen(false);
       setErroresAbonos([]);
       setValorDomicilioLocal("");
       setMontoDomicilioLocal("");
@@ -396,15 +403,43 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
     }
     setErroresAbonos([]);
 
+    // Validación del store (cliente, corte, fecha, detalle, dirección
+    // obligatoria salvo recogida en el local, abonos...). Si falla, el error
+    // se muestra en el modal principal y no se abre la confirmación.
+    const errorValidacion = validarVenta();
+    if (errorValidacion) {
+      setErrorMsg(errorValidacion);
+      return;
+    }
+    setErrorMsg("");
+    setConfirmarDireccionOpen(true);
+  };
+
+  // Confirmación del modal de dirección: aquí sí se registra la venta.
+  const confirmarRegistro = async () => {
     const ok = await registrarVenta();
     if (ok) {
+      setConfirmarDireccionOpen(false);
       onVentaCreada?.();
       setTimeout(() => {
         resetFormulario();
         onClose();
       }, 1000);
+    } else {
+      // Si el backend rechaza, se vuelve al formulario para mostrar el error.
+      setConfirmarDireccionOpen(false);
     }
   };
+
+  // Escape cierra solo la confirmación de dirección (no la venta en curso).
+  useEffect(() => {
+    if (!confirmarDireccionOpen) return;
+    const onKey = (e) => {
+      if (e.key === "Escape" && !enviando) setConfirmarDireccionOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirmarDireccionOpen, enviando]);
 
   useEffect(() => {
     if (!textoBusquedaCliente.trim() || seleccionado) {
@@ -437,7 +472,6 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
         setClienteNombre(encontrado.Cli_Nombre);
         setClienteIdentificacion(encontrado.Cli_identificacion || "S/N");
         setDireccionCliente(encontrado.Cli_Direccion || "");
-        setEditandoDireccion(false);
         setTextoBusquedaCliente(
           `${encontrado.Cli_Nombre} - ${encontrado.Cli_identificacion || "S/N"}`,
         );
@@ -446,7 +480,6 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
         setClienteNombre(clienteCreado?.Cli_Nombre || "");
         setClienteIdentificacion(identificacion || "S/N");
         setDireccionCliente(clienteCreado?.Cli_Direccion || "");
-        setEditandoDireccion(false);
         setTextoBusquedaCliente(
           `${clienteCreado?.Cli_Nombre || ""} - ${identificacion || "S/N"}`,
         );
@@ -457,7 +490,6 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
       setClienteNombre(clienteCreado?.Cli_Nombre || "");
       setClienteIdentificacion(identificacion || "S/N");
       setDireccionCliente(clienteCreado?.Cli_Direccion || "");
-      setEditandoDireccion(false);
       setTextoBusquedaCliente(
         `${clienteCreado?.Cli_Nombre || ""} - ${identificacion || "S/N"}`,
       );
@@ -577,7 +609,6 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
                         // Al deseleccionar el cliente no debe quedar la
                         // dirección del pedido del cliente anterior.
                         setDireccionCliente("");
-                        setEditandoDireccion(false);
                       }
                     }}
 
@@ -603,7 +634,6 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
                                 // Dirección registrada del cliente: con ella se
                                 // precarga el campo y se compara antes de enviar.
                                 setDireccionCliente(c.Cli_Direccion || '')
-                                setEditandoDireccion(false)
                                 setTextoBusquedaCliente(
                                   `${c.Cli_Nombre} - ${c.Cli_identificacion || "S/N"}`,
                                 );
@@ -634,64 +664,57 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
 
                 {clienteId && (
                   <div className="mt-1">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <p className="text-xs text-indigo-600">
-                        Cliente seleccionado: {clienteNombre} ({clienteIdentificacion})
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (editandoDireccion) {
-                            setEditandoDireccion(false);
-                            return;
-                          }
-                          // Al abrir, se precarga la dirección registrada del
-                          // cliente (o la que el admin ya haya escrito).
-                          if (!direccionEntrega) {
-                            setDireccionEntrega(direccionClienteRegistrada || "");
-                          }
-                          setEditandoDireccion(true);
-                        }}
-                        className="text-xs text-indigo-600 hover:underline bg-transparent border-none p-0"
-                        style={{ cursor: "pointer" }}
-                      >
-                        {direccionClienteRegistrada ? "Cambiar dirección" : "Agregar dirección"}
-                      </button>
-                    </div>
+                    <p className="text-xs text-indigo-600">
+                      Cliente seleccionado: {clienteNombre} ({clienteIdentificacion})
+                    </p>
 
-                    {editandoDireccion && (
-                      <div className="mt-2 border border-slate-300 rounded-lg p-3">
-                        <label className="block text-xs text-slate-500 mb-1">
-                          Dirección de este pedido
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={255}
-                          value={direccionEntrega}
-                          onChange={(e) => setDireccionEntrega(e.target.value)}
-                          placeholder="Calle 123 #45-67"
-                          className="w-full border border-slate-300 rounded-lg text-sm text-slate-700 focus:ring-2 focus:ring-indigo-400 p-2"
-                        />
-                        <p className="text-xs text-slate-400 mt-1">
-                          {direccionClienteRegistrada
+                    <div className="mt-2 border border-slate-300 rounded-lg p-3">
+                      <label
+                        htmlFor="direccion-entrega-nueva"
+                        className="block text-xs text-slate-500 mb-1"
+                      >
+                        Dirección *
+                      </label>
+                      <input
+                        id="direccion-entrega-nueva"
+                        type="text"
+                        maxLength={255}
+                        value={direccionEntrega}
+                        onChange={(e) => setDireccionEntrega(e.target.value)}
+                        placeholder="Calle 123 #45-67"
+                        required={!recogeEnLocal}
+                        disabled={recogeEnLocal}
+                        aria-describedby="direccion-entrega-nueva-help"
+                        className="w-full border border-slate-300 rounded-lg text-sm text-slate-700 focus:ring-2 focus:ring-indigo-400 p-2 disabled:bg-slate-100 disabled:text-slate-400"
+                      />
+                      <p id="direccion-entrega-nueva-help" className="text-xs text-slate-400 mt-1">
+                        {recogeEnLocal
+                          ? "No aplica: el cliente recoge en el local."
+                          : direccionClienteRegistrada
                             ? "Solo aplica a este pedido. No cambia la dirección registrada del cliente."
                             : "Este cliente no tiene dirección registrada: se guardará como su dirección."}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDireccionEntrega("");
-                            setEditandoDireccion(false);
-                          }}
-                          className="text-xs text-slate-500 hover:text-slate-700 hover:underline mt-1 bg-transparent border-none p-0"
-                          style={{ cursor: "pointer" }}
-                        >
-                          Restablecer
-                        </button>
-                      </div>
-                    )}
+                      </p>
 
-                    {!editandoDireccion &&
+                      <label className="mt-2 flex items-center gap-2 text-xs font-medium text-slate-600 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={recogeEnLocal}
+                          onChange={(e) => {
+                            setRecogeEnLocal(e.target.checked);
+                            if (e.target.checked) {
+                              // Sin domicilio: se limpian los estados locales.
+                              setValorDomicilioLocal("");
+                              setMontoDomicilioLocal("");
+                              setErrorDomicilio("");
+                            }
+                          }}
+                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-400"
+                        />
+                        El cliente pasa a buscar el pedido al local
+                      </label>
+                    </div>
+
+                    {!recogeEnLocal &&
                       direccionEntrega.trim() &&
                       direccionEntrega.trim().toLowerCase() !==
                         (direccionClienteRegistrada || "").trim().toLowerCase() && (
@@ -935,7 +958,10 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
                                 tipo: itemSeleccionado.tipo,
                                 producto_id: null,
                                 combo_id: itemSeleccionado.id,
-                                nombre_producto: itemSeleccionado.nombre,
+                                // El backend no guarda la variante frito/congelado
+                                // en venta_detalle (solo nombre_producto), así que
+                                // se marca en el nombre para que cocina lo vea.
+                                nombre_producto: `${itemSeleccionado.nombre} (Congelado)`,
                                 cantidad: leerCantidad(),
                                 precio_unitario: precio,
                               });
@@ -1201,44 +1227,47 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
               </p>
             )}
 
-            {/* Valor del domicilio: opcional, se cobra aparte de los productos */}
-            <div className="mt-4 max-w-xs">
-              <label
-                htmlFor="valor-domicilio"
-                className="block text-xs font-medium text-slate-600 mb-1"
-              >
-                Valor del domicilio
-              </label>
-              <input
-                id="valor-domicilio"
-                type="number"
-                inputMode="decimal"
-                min="0"
-                max="1000000"
-                step="0.01"
-                placeholder="0"
-                value={valorDomicilioLocal}
-                onChange={(e) => {
-                  const raw = e.target.value;
-                  setValorDomicilioLocal(raw);
-                  setValorDomicilio(parseFloat(raw) || 0);
-                  setErrorDomicilio("");
-                }}
-                onBlur={() => {
-                  const numero = Math.min(
-                    Math.max(parseFloat(valorDomicilioLocal) || 0, 0),
-                    1000000,
-                  );
-                  const redondeado = Math.round(numero * 100) / 100;
-                  setValorDomicilio(redondeado);
-                  setValorDomicilioLocal(redondeado ? String(redondeado) : "");
-                }}
-                className="w-full border border-slate-200 rounded-lg text-sm text-slate-700 focus:ring-2 focus:ring-indigo-400 p-2"
-              />
-              <p className="text-xs text-slate-400 mt-1">
-                Opcional. Se cobra aparte y puede pagarse con otro medio.
-              </p>
-            </div>
+            {/* Valor del domicilio: opcional, se cobra aparte de los productos.
+                Si el cliente recoge en el local no aplica. */}
+            {!recogeEnLocal && (
+              <div className="mt-4 max-w-xs">
+                <label
+                  htmlFor="valor-domicilio"
+                  className="block text-xs font-medium text-slate-600 mb-1"
+                >
+                  Valor del domicilio
+                </label>
+                <input
+                  id="valor-domicilio"
+                  type="number"
+                  inputMode="decimal"
+                  min="0"
+                  max="1000000"
+                  step="0.01"
+                  placeholder="0"
+                  value={valorDomicilioLocal}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setValorDomicilioLocal(raw);
+                    setValorDomicilio(parseFloat(raw) || 0);
+                    setErrorDomicilio("");
+                  }}
+                  onBlur={() => {
+                    const numero = Math.min(
+                      Math.max(parseFloat(valorDomicilioLocal) || 0, 0),
+                      1000000,
+                    );
+                    const redondeado = Math.round(numero * 100) / 100;
+                    setValorDomicilio(redondeado);
+                    setValorDomicilioLocal(redondeado ? String(redondeado) : "");
+                  }}
+                  className="w-full border border-slate-200 rounded-lg text-sm text-slate-700 focus:ring-2 focus:ring-indigo-400 p-2"
+                />
+                <p className="text-xs text-slate-400 mt-1">
+                  Opcional. Se cobra aparte y puede pagarse con otro medio.
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Sección 3: Abono inicial */}
@@ -1567,6 +1596,104 @@ export default function NuevaVentaModal({ open, onClose, onVentaCreada }) {
           </div>
         </div>
       </div>
+
+      {/* Confirmación de dirección (o recogida en el local) antes de registrar */}
+      {confirmarDireccionOpen && (
+        <div
+          className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-[60] p-4"
+          onClick={() => !enviando && setConfirmarDireccionOpen(false)}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="titulo-confirmar-direccion"
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden"
+          >
+            <div className="h-1 bg-gradient-to-r from-indigo-600 to-cyan-500" />
+
+            <div className="p-5 pb-4">
+              <div className="flex items-center gap-3">
+                <span className="grid h-11 w-11 flex-none place-items-center rounded-full bg-indigo-100 text-indigo-600">
+                  {recogeEnLocal ? (
+                    <Store size={20} aria-hidden="true" />
+                  ) : (
+                    <MapPin size={20} aria-hidden="true" />
+                  )}
+                </span>
+                <div className="min-w-0">
+                  <span className="block text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    Confirmar pedido
+                  </span>
+                  <h2
+                    id="titulo-confirmar-direccion"
+                    className="text-lg font-extrabold leading-tight text-slate-800"
+                  >
+                    {recogeEnLocal
+                      ? "Recoge en el local"
+                      : "Confirma la dirección de entrega"}
+                  </h2>
+                </div>
+              </div>
+
+              <p className="mt-3 text-sm text-slate-600">
+                Cliente:{" "}
+                <strong className="font-semibold text-slate-800">
+                  {clienteNombre}
+                </strong>
+              </p>
+
+              {recogeEnLocal ? (
+                <div className="mt-3 rounded-xl border border-cyan-200 bg-cyan-50 px-3.5 py-3 text-sm font-semibold text-cyan-800">
+                  El cliente pasa a buscar el pedido al local.
+                </div>
+              ) : (
+                <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-3">
+                  <span className="block text-[11px] font-semibold uppercase tracking-wider text-indigo-500">
+                    Dirección de entrega
+                  </span>
+                  <p className="mt-1 text-base font-semibold text-indigo-900 break-words">
+                    {direccionEntrega.trim()}
+                  </p>
+                  {direccionClienteRegistrada &&
+                    direccionEntrega.trim().toLowerCase() !==
+                      direccionClienteRegistrada.trim().toLowerCase() && (
+                      <p className="mt-1 text-xs text-indigo-600">
+                        Solo para este pedido; no cambia la dirección del cliente.
+                      </p>
+                    )}
+                  {!direccionClienteRegistrada && (
+                    <p className="mt-1 text-xs text-indigo-600">
+                      Se guardará como dirección registrada del cliente.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="flex gap-2 px-5 pb-[18px]">
+              <button
+                type="button"
+                disabled={enviando}
+                onClick={() => setConfirmarDireccionOpen(false)}
+                className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={enviando}
+                onClick={confirmarRegistro}
+                className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-600/30 hover:bg-indigo-700 disabled:cursor-progress disabled:opacity-60"
+              >
+                {enviando && <Loader2 size={16} className="animate-spin" />}
+                {enviando ? "Registrando..." : "Confirmar y registrar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Modal info combo */}
       {mostrarInfoCombo && (indiceEditando !== null ? detalle[indiceEditando] : itemSeleccionado) && (
         <div

@@ -298,3 +298,23 @@ El panel de Filtros de `Compras.jsx` filtraba por proveedor con `compras.filter(
 - **`panelcocina.jsx`:** `DatosCliente` muestra el badge "Recoge en el local" en lugar de `📍 dirección` cuando `pedido.recoge_en_local`.
 - **`Ventas.jsx`:** el header del detalle muestra `· Recoge en el local` en lugar de `direccion_entrega` cuando `detalleVenta.recoge_en_local`.
 - El modal de edición de venta no expone el checkbox de recogida; el backend conserva el valor.
+
+---
+
+## 21. Observación editable en el panel de cocina (2026-12-31, rama `feature/obser_panel`)
+
+En cada tarjeta del panel de cocina la observación del pedido ahora es editable (antes era solo lectura). También es editable en el modal de detalle del pedido. Ambos roles del panel (`cocina` y `admin`) pueden editarla.
+
+- **Contrato backend (implementado en `back_delis`, rama `feature/obser_cocina`):** `PUT /pedidos-cocina/<id>/observacion` con body `{ observacion }` (`string` o `null`), `token_requerido_cocina` + `rol_requerido(['cocina','admin'])`. El backend hace `strip()` y guarda `NULL` si queda vacío; solo permite ventas `pendiente` y no eliminadas (400/404). Responde 200 `{ mensaje, datos: { id, observacion } }`. El front lee `res.data.datos.observacion` (con respaldo en `res.data.observacion` y el valor enviado).
+- **API:** `actualizarObservacionPedidoCocina(id, observacion)` en `src/api/pedidoscocinaapi.js`.
+- **Store (`Usepedidoscocinastore.js`):** `guardandoObservacion` (`{ [id]: true }`) y `actualizarObservacion(id, observacion)` → `{ ok: true }` o `{ ok: false, error }`. Actualiza el pedido en `data.pedidos` de forma local y lanza un `cargar({ silencioso: true })` para confirmar lo persistido; el error se guarda en `error` (banner global) y se devuelve para mostrarlo inline.
+- **UI (`panelcocina.jsx`):** componente `ObservacionEditable`, usado en `TarjetaPedido` (variante tarjeta) y `ModalDetalle` (variante modal). En modo lectura es un botón con el texto actual (o "Sin observaciones…"); al hacer clic se convierte en `<textarea>` + **Guardar** / **Cancelar**. `Escape` cancela (no cierra el modal) y `Ctrl/Cmd+Enter` guarda. Mientras guarda, los botones quedan deshabilitados ("Guardando…"). En el modal el bloque de observación se muestra siempre (permite agregarla aunque esté vacía).
+
+---
+
+## 22. Búsqueda y observación en el aviso "por confirmar" y detalle de venta (2026-12-31, rama `feature/obser_panel`)
+
+- **Backend (`back_delis`, rama `feature/obser_cocina`):** `GET /pedidos-cocina/por-confirmar` agrega `observacion` a cada pedido (aditivo); `GET /ventas/<id>/detalle` también devuelve `observacion` (aditivo). El nuevo `PUT /pedidos-cocina/<id>/observacion` actualiza `ventas.observacion`. Sin cambios de esquema.
+- **Modal "entregados en cocina por confirmar" (`Ventas.jsx`):** input de búsqueda arriba de la lista; filtra en cliente (la lista no está paginada) por `#pedido`, nombre de cliente, **observación**, hora de entrega en cocina y etiqueta de día (sin distinguir mayúsculas ni tildes; varios términos = todos deben coincidir). Al buscar muestra "Mostrando X de Y"; si no hay coincidencias mantiene el input y muestra "Sin pedidos que coincidan con la búsqueda". La búsqueda se limpia al cerrar el modal.
+- **Cada fila del modal:** además de `#id`, cliente, hora y día, muestra una línea **"Observación:"** con `p.observacion` (o "Sin observación" atenuado).
+- **Modal de detalle de venta (botón "i" del listado / del modal por confirmar):** muestra un bloque **Observación** (solo lectura) con `detalleVenta.observacion` o "Sin observación".

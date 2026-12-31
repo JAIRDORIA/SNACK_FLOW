@@ -8,6 +8,11 @@ export const getPedidosCocina = (fecha) =>
 export const entregarPedidoCocina = (id) =>
   api.put(`/pedidos-cocina/${id}/entregar`);
 
+// Actualiza la observación de un pedido desde el panel de cocina.
+// `observacion` = string o null (null/'' borra la observación).
+export const actualizarObservacionPedidoCocina = (id, observacion) =>
+  api.put(`/pedidos-cocina/${id}/observacion`, { observacion });
+
 // Ventas que cocina ya marcó como entregadas y el admin aún no confirma.
 // El backend las devuelve de la más reciente a la más antigua (puede incluir
 // días anteriores). `hora_local` ya viene en hora Colombia (HH:mm).

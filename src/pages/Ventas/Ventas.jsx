@@ -160,6 +160,13 @@ const etiquetaDiaPedido = (fechaUtc) => {
   return formatearFechaColombia(fechaUtc, false);
 };
 
+// Normaliza texto para búsquedas sin distinguir mayúsculas ni tildes.
+const normalizarBusqueda = (texto) =>
+  String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
 // ══════════════════════════════════════════
 // COMPONENTE PRINCIPAL
 // ══════════════════════════════════════════
@@ -203,6 +210,7 @@ export default function Ventas() {
   // ── Aviso de pedidos entregados en cocina por confirmar ──
   const { pedidos: pedidosPorConfirmar, fetchPorConfirmar } = usePorConfirmarStore();
   const [modalPorConfirmarOpen, setModalPorConfirmarOpen] = useState(false);
+  const [busquedaPorConfirmar, setBusquedaPorConfirmar] = useState("");
 
   // El `id` del endpoint /pedidos-cocina/por-confirmar es el id de la venta.
   // En esta tabla el id visible es `v.id_venta`, pero el `key` usa `v.id`;
@@ -213,6 +221,28 @@ export default function Ventas() {
         String(p.id) === String(v.id_venta) || String(p.id) === String(v.id),
     );
 
+  // Filtro en cliente del modal "por confirmar" (la lista no está paginada):
+  // busca por #pedido, cliente, observación, hora de entrega en cocina o día.
+  const terminosBusquedaConfirmar = normalizarBusqueda(busquedaPorConfirmar)
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+
+  const pedidosPorConfirmarFiltrados = pedidosPorConfirmar.filter((p) => {
+    if (terminosBusquedaConfirmar.length === 0) return true;
+    const texto = normalizarBusqueda(
+      [
+        p.id,
+        `#${String(p.id).padStart(3, "0")}`,
+        p.nombre_cliente,
+        p.observacion,
+        p.hora_local,
+        etiquetaDiaPedido(p.entregada_cocina_at),
+      ].join(" "),
+    );
+    return terminosBusquedaConfirmar.every((t) => texto.includes(t));
+  });
+
   // El modal de listado se cierra solo cuando ya no queda nada por confirmar
   // (p. ej. tras confirmar el último pedido). El polling sigue activo mientras
   // está abierto, así que un pedido nuevo vuelve a aparecer.
@@ -221,6 +251,11 @@ export default function Ventas() {
       setModalPorConfirmarOpen(false);
     }
   }, [modalPorConfirmarOpen, pedidosPorConfirmar.length]);
+
+  // Al cerrar el modal se limpia la búsqueda para no arrastrarla a la próxima apertura.
+  useEffect(() => {
+    if (!modalPorConfirmarOpen) setBusquedaPorConfirmar("");
+  }, [modalPorConfirmarOpen]);
 
   // Cerrar el listado con Escape
   useEffect(() => {
@@ -1259,13 +1294,20 @@ export default function Ventas() {
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl modal-card"
           >
-            <div className="flex items-center justify-between shrink-0 border-b border-slate-100 py-4 px-6">
-              <h2 className="font-bold text-lg text-slate-800">
-                {pedidosPorConfirmar.length} pedido
-                {pedidosPorConfirmar.length === 1 ? "" : "s"} entregado
-                {pedidosPorConfirmar.length === 1 ? "" : "s"} en cocina por
-                confirmar
-              </h2>
+            <div className="flex items-center justify-between shrink-0 gap-3 border-b border-slate-100 py-4 px-6">
+              <div className="min-w-0">
+                <h2 className="font-bold text-lg text-slate-800">
+                  {pedidosPorConfirmar.length} pedido
+                  {pedidosPorConfirmar.length === 1 ? "" : "s"} entregado
+                  {pedidosPorConfirmar.length === 1 ? "" : "s"} en cocina por
+                  confirmar
+                </h2>
+                {busquedaPorConfirmar.trim() && (
+                  <p className="text-xs text-slate-400 m-0 mt-0.5">
+                    Mostrando {pedidosPorConfirmarFiltrados.length} de {pedidosPorConfirmar.length}
+                  </p>
+                )}
+              </div>
               <button
                 onClick={() => setModalPorConfirmarOpen(false)}
                 className="w-10 h-10 rounded-xl flex items-center justify-center hover:bg-slate-100 transition-colors"
@@ -1275,58 +1317,103 @@ export default function Ventas() {
               </button>
             </div>
 
-            <div className="modal-body p-4 flex flex-col gap-2">
-              {pedidosPorConfirmar.map((p) => {
-                const etiquetaDia = etiquetaDiaPedido(p.entregada_cocina_at);
-                return (
-                  <div
-                    key={p.id}
-                    className="flex items-center justify-between gap-3 flex-wrap bg-amber-50 border border-amber-100 rounded-xl px-3 py-2"
+            {/* Buscar por cliente, observación, #pedido, hora o día */}
+            <div className="shrink-0 px-6 pt-4">
+              <div className="relative">
+                <Search
+                  size={16}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={busquedaPorConfirmar}
+                  onChange={(e) => setBusquedaPorConfirmar(e.target.value)}
+                  placeholder="Buscar por cliente, observación o #pedido…"
+                  aria-label="Buscar pedidos por cliente, observación, número, hora o día"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-9 text-sm text-slate-700 placeholder:text-slate-400 focus:border-indigo-400 focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                />
+                {busquedaPorConfirmar && (
+                  <button
+                    type="button"
+                    onClick={() => setBusquedaPorConfirmar("")}
+                    aria-label="Limpiar búsqueda"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 grid h-6 w-6 place-items-center rounded-full text-slate-400 hover:bg-slate-200 hover:text-slate-600 cursor-pointer"
                   >
-                    <div className="flex items-center gap-2 flex-wrap min-w-0">
-                      <span className="font-semibold text-sm text-indigo-600">
-                        #{String(p.id).padStart(3, "0")}
-                      </span>
-                      <span className="text-slate-400 text-xs">·</span>
-                      <span className="text-slate-700 font-medium text-sm truncate">
-                        {capitalizarNombre(p.nombre_cliente)}
-                      </span>
-                      <span className="text-slate-400 text-xs">·</span>
-                      <span className="text-amber-700 text-xs font-medium">
-                        Entregado {hora12(p.hora_local)}
-                      </span>
-                      {etiquetaDia && (
-                        <span className="inline-flex items-center text-[10px] rounded-full font-semibold bg-amber-100 text-amber-700 border border-amber-200 px-2 py-0.5">
-                          {etiquetaDia}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        title="Ver detalle"
-                        aria-label={`Ver detalle de la venta ${p.id}`}
-                        onClick={() => verDetalle(p.id)}
-                        disabled={cargandoDetalle}
-                        className="w-8 h-8 rounded-lg flex items-center justify-center bg-white border border-slate-200 text-slate-500 transition-all hover:bg-indigo-600 hover:border-indigo-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 cursor-pointer disabled:opacity-50 disabled:cursor-progress"
-                      >
-                        {cargandoDetalle ? (
-                          <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="modal-body p-4 flex flex-col gap-2">
+              {pedidosPorConfirmarFiltrados.length === 0 ? (
+                <p className="text-center text-sm text-slate-400 py-6 m-0">
+                  Sin pedidos que coincidan con la búsqueda.
+                </p>
+              ) : (
+                pedidosPorConfirmarFiltrados.map((p) => {
+                  const etiquetaDia = etiquetaDiaPedido(p.entregada_cocina_at);
+                  return (
+                    <div
+                      key={p.id}
+                      className="flex flex-col gap-1.5 bg-amber-50 border border-amber-100 rounded-xl px-3 py-2"
+                    >
+                      <div className="flex items-center justify-between gap-3 flex-wrap">
+                        <div className="flex items-center gap-2 flex-wrap min-w-0">
+                          <span className="font-semibold text-sm text-indigo-600">
+                            #{String(p.id).padStart(3, "0")}
+                          </span>
+                          <span className="text-slate-400 text-xs">·</span>
+                          <span className="text-slate-700 font-medium text-sm truncate">
+                            {capitalizarNombre(p.nombre_cliente)}
+                          </span>
+                          <span className="text-slate-400 text-xs">·</span>
+                          <span className="text-amber-700 text-xs font-medium">
+                            Entregado {hora12(p.hora_local)}
+                          </span>
+                          {etiquetaDia && (
+                            <span className="inline-flex items-center text-[10px] rounded-full font-semibold bg-amber-100 text-amber-700 border border-amber-200 px-2 py-0.5">
+                              {etiquetaDia}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            title="Ver detalle"
+                            aria-label={`Ver detalle de la venta ${p.id}`}
+                            onClick={() => verDetalle(p.id)}
+                            disabled={cargandoDetalle}
+                            className="w-8 h-8 rounded-lg flex items-center justify-center bg-white border border-slate-200 text-slate-500 transition-all hover:bg-indigo-600 hover:border-indigo-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1 cursor-pointer disabled:opacity-50 disabled:cursor-progress"
+                          >
+                            {cargandoDetalle ? (
+                              <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Info size={15} aria-hidden="true" />
+                            )}
+                          </button>
+                          <button
+                            onClick={() => setEntregarId(p.id)}
+                            className="text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors py-1.5 px-3"
+                            style={{ cursor: "pointer" }}
+                          >
+                            Confirmar
+                          </button>
+                        </div>
+                      </div>
+                      <p className="text-xs text-slate-600 m-0 break-words">
+                        <span className="font-semibold text-amber-700">Observación: </span>
+                        {p.observacion ? (
+                          p.observacion
                         ) : (
-                          <Info size={15} aria-hidden="true" />
+                          <span className="text-slate-400">Sin observación</span>
                         )}
-                      </button>
-                      <button
-                        onClick={() => setEntregarId(p.id)}
-                        className="text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors py-1.5 px-3"
-                        style={{ cursor: "pointer" }}
-                      >
-                        Confirmar
-                      </button>
+                      </p>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
         </div>
@@ -1546,6 +1633,20 @@ export default function Ventas() {
                     </p>
                   </div>
                 ))}
+              </div>
+
+              {/* Observación del pedido (editable desde cocina; aquí solo lectura) */}
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-700 m-0 mb-1">
+                  Observación
+                </p>
+                <p
+                  className={`text-sm m-0 whitespace-pre-wrap break-words ${
+                    detalleVenta.observacion ? "text-slate-700" : "text-slate-400"
+                  }`}
+                >
+                  {detalleVenta.observacion || "Sin observación"}
+                </p>
               </div>
 
               {/* Desglose productos / domicilio (solo si la venta tiene domicilio) */}

@@ -1,5 +1,9 @@
 import { create } from 'zustand';
-import { getPedidosCocina, entregarPedidoCocina } from '../api/pedidoscocinaapi';
+import {
+  getPedidosCocina,
+  entregarPedidoCocina,
+  actualizarObservacionPedidoCocina,
+} from '../api/pedidoscocinaapi';
 
 const mensajeError = (e, porDefecto) =>
   e?.response?.data?.error || e?.response?.data?.mensaje || porDefecto;
@@ -14,6 +18,7 @@ export const usePedidosCocinaStore = create((set, get) => ({
   cargando: false,
   error: null,
   entregando: {}, // { [id]: true } mientras se marca cada pedido
+  guardandoObservacion: {}, // { [id]: true } mientras se guarda la observación
 
   // silencioso = true en el polling: no muestra el spinner ni borra el error de una acción
   cargar: async ({ silencioso = false } = {}) => {
@@ -53,6 +58,43 @@ export const usePedidosCocinaStore = create((set, get) => ({
         return { entregando: resto };
       });
       await get().cargar({ silencioso: true });
+    }
+  },
+
+  // Devuelve { ok: true } o { ok: false, error } para que la tarjeta/modal
+  // puedan mostrar el fallo inline además del aviso global.
+  actualizarObservacion: async (id, observacion) => {
+    if (get().guardandoObservacion[id]) return { ok: false, error: 'Guardando…' };
+    const texto = String(observacion ?? '').trim();
+    const valor = texto || null;
+    set((s) => ({ guardandoObservacion: { ...s.guardandoObservacion, [id]: true } }));
+    try {
+      const res = await actualizarObservacionPedidoCocina(id, valor);
+      const guardada =
+        res?.data?.datos?.observacion !== undefined
+          ? res.data.datos.observacion
+          : res?.data?.observacion !== undefined
+            ? res.data.observacion
+            : valor;
+      set((s) => ({
+        data: {
+          ...s.data,
+          pedidos: s.data.pedidos.map((p) => (p.id === id ? { ...p, observacion: guardada } : p)),
+        },
+        error: null,
+      }));
+      // Refresco silencioso para confirmar lo persistido (no pisa borradores locales).
+      get().cargar({ silencioso: true });
+      return { ok: true };
+    } catch (e) {
+      const mensaje = mensajeError(e, 'No se pudo guardar la observación');
+      set({ error: mensaje });
+      return { ok: false, error: mensaje };
+    } finally {
+      set((s) => {
+        const { [id]: _omitido, ...resto } = s.guardandoObservacion;
+        return { guardandoObservacion: resto };
+      });
     }
   },
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { usePedidosCocinaStore } from '../../store/Usepedidoscocinastore';
@@ -292,9 +292,147 @@ function ItemsPedido({ items, expandirTodo = false, grande = false }) {
   );
 }
 
+/* ---------- Observación editable (tarjeta y modal) ---------- */
+
+function ObservacionEditable({
+  pedido,
+  guardando,
+  onGuardar,
+  variante = 'card',
+}) {
+  const [editando, setEditando] = useState(false);
+  const [borrador, setBorrador] = useState('');
+  const [errorLocal, setErrorLocal] = useState('');
+  const textareaRef = useRef(null);
+  const esModal = variante === 'modal';
+
+  useEffect(() => {
+    if (!editando) return;
+    const ta = textareaRef.current;
+    if (!ta) return;
+    ta.focus();
+    const fin = ta.value.length;
+    ta.setSelectionRange(fin, fin);
+  }, [editando]);
+
+  const abrir = () => {
+    setBorrador(pedido.observacion || '');
+    setErrorLocal('');
+    setEditando(true);
+  };
+
+  const cancelar = () => {
+    if (guardando) return;
+    setEditando(false);
+    setErrorLocal('');
+  };
+
+  const guardar = async () => {
+    if (guardando) return;
+    setErrorLocal('');
+    const res = await onGuardar(pedido.id, borrador);
+    if (res?.ok) {
+      setEditando(false);
+    } else {
+      setErrorLocal(res?.error || 'No se pudo guardar la observación');
+    }
+  };
+
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelar();
+    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      guardar();
+    }
+  };
+
+  const vacia = !pedido.observacion;
+  const texto = pedido.observacion || 'Sin observaciones…';
+
+  if (!editando) {
+    return (
+      <button
+        type="button"
+        onClick={abrir}
+        title="Editar observación"
+        aria-label={`Editar observación del pedido ${pedido.id}`}
+        className={
+          esModal
+            ? `w-full rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-left transition-colors hover:border-amber-300 hover:bg-amber-100/70 ${FOCO}`
+            : `flex min-h-12 w-full flex-col gap-1.5 rounded-lg border border-[#e4e7f3] bg-[#f6f7fc] px-2.5 py-2 text-left text-[13px] transition-colors hover:border-indigo-300 hover:bg-white ${FOCO} ${vacia ? 'text-[#b0b5cc]' : ''}`
+        }
+      >
+        <span className={esModal ? `${ETIQUETA} !text-amber-700` : ETIQUETA}>Observación</span>
+        {esModal
+          ? <p className={`mt-1 text-sm ${vacia ? 'text-[#b0b5cc]' : ''}`}>{texto}</p>
+          : <span className="block">{texto}</span>}
+      </button>
+    );
+  }
+
+  return (
+    <div className={esModal ? 'rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5' : 'flex flex-col gap-1.5'}>
+      <label
+        htmlFor={`obs-${variante}-${pedido.id}`}
+        className={`block ${ETIQUETA} ${esModal ? '!text-amber-700' : ''}`}
+      >
+        Observación
+      </label>
+      <textarea
+        id={`obs-${variante}-${pedido.id}`}
+        ref={textareaRef}
+        value={borrador}
+        onChange={(e) => {
+          setBorrador(e.target.value);
+          if (errorLocal) setErrorLocal('');
+        }}
+        onKeyDown={onKeyDown}
+        disabled={guardando}
+        rows={3}
+        placeholder="Escribe una observación…"
+        className={`mt-1 w-full resize-y rounded-lg border border-indigo-300 bg-white px-2.5 py-2 text-[13px] text-[#0f1226] placeholder:text-[#b0b5cc] focus:border-indigo-500 disabled:opacity-60 ${FOCO}`}
+      />
+      {errorLocal && (
+        <p role="alert" className="mt-1.5 text-xs font-semibold text-red-700">
+          {errorLocal}
+        </p>
+      )}
+      <div className={`flex gap-2 ${esModal ? 'mt-2' : 'mt-1.5'}`}>
+        <button
+          type="button"
+          onClick={guardar}
+          disabled={guardando}
+          className={`flex-1 rounded-lg bg-indigo-600 px-3 py-2 text-[13px] font-semibold text-white hover:bg-indigo-500 disabled:cursor-progress disabled:opacity-60 ${FOCO}`}
+        >
+          {guardando ? 'Guardando…' : 'Guardar'}
+        </button>
+        <button
+          type="button"
+          onClick={cancelar}
+          disabled={guardando}
+          className={`flex-1 rounded-lg border border-[#e4e7f3] bg-white px-3 py-2 text-[13px] font-semibold text-[#0f1226] hover:bg-[#f6f7fc] disabled:cursor-not-allowed disabled:opacity-60 ${FOCO}`}
+        >
+          Cancelar
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /* ---------- Tarjeta ---------- */
 
-function TarjetaPedido({ pedido, ahora, entregando, onPedirConfirmacion, onAbrir }) {
+function TarjetaPedido({
+  pedido,
+  ahora,
+  entregando,
+  onPedirConfirmacion,
+  onAbrir,
+  guardandoObservacion,
+  onGuardarObservacion,
+}) {
   const nivel = nivelAlerta(pedido, ahora);
   const faltan = minutosRestantes(pedido, ahora);
 
@@ -382,15 +520,12 @@ function TarjetaPedido({ pedido, ahora, entregando, onPedirConfirmacion, onAbrir
         <Saldo valor={pedido.saldo_pendiente} etiqueta="Por cobrar" />
       </div>
 
-      <div className="flex flex-col gap-1.5 px-4 pt-3">
-        <span className={ETIQUETA}>Observación</span>
-        <div
-          className={`min-h-12 rounded-lg border border-[#e4e7f3] bg-[#f6f7fc] px-2.5 py-2 text-[13px] ${
-            pedido.observacion ? '' : 'text-[#b0b5cc]'
-          }`}
-        >
-          {pedido.observacion || 'Sin observaciones…'}
-        </div>
+      <div className="px-4 pt-3">
+        <ObservacionEditable
+          pedido={pedido}
+          guardando={guardandoObservacion}
+          onGuardar={onGuardarObservacion}
+        />
       </div>
 
       <div className="flex gap-2 px-4 pb-4 pt-3.5">
@@ -416,7 +551,14 @@ function TarjetaPedido({ pedido, ahora, entregando, onPedirConfirmacion, onAbrir
 
 /* ---------- Modal de detalle ---------- */
 
-function ModalDetalle({ pedido, entregando, onPedirConfirmacion, onCerrar }) {
+function ModalDetalle({
+  pedido,
+  entregando,
+  onPedirConfirmacion,
+  onCerrar,
+  guardandoObservacion,
+  onGuardarObservacion,
+}) {
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && onCerrar();
     window.addEventListener('keydown', onKey);
@@ -474,12 +616,12 @@ function ModalDetalle({ pedido, entregando, onPedirConfirmacion, onCerrar }) {
             </div>
           </div>
 
-          {pedido.observacion && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5">
-              <span className={`${ETIQUETA} !text-amber-700`}>Observación</span>
-              <p className="mt-1 text-sm">{pedido.observacion}</p>
-            </div>
-          )}
+          <ObservacionEditable
+            pedido={pedido}
+            guardando={guardandoObservacion}
+            onGuardar={onGuardarObservacion}
+            variante="modal"
+          />
         </div>
 
         <div className="flex px-5 pb-[18px] pt-3.5">
@@ -578,6 +720,8 @@ export default function PanelCocina() {
   const cargar = usePedidosCocinaStore((s) => s.cargar);
   const setFecha = usePedidosCocinaStore((s) => s.setFecha);
   const entregar = usePedidosCocinaStore((s) => s.entregar);
+  const guardandoObservacion = usePedidosCocinaStore((s) => s.guardandoObservacion);
+  const actualizarObservacion = usePedidosCocinaStore((s) => s.actualizarObservacion);
   const limpiarError = usePedidosCocinaStore((s) => s.limpiarError);
 
   const [detalleId, setDetalleId] = useState(null);
@@ -731,6 +875,8 @@ export default function PanelCocina() {
             entregando={!!entregando[p.id]}
             onPedirConfirmacion={setConfirmarId}
             onAbrir={setDetalleId}
+            guardandoObservacion={!!guardandoObservacion[p.id]}
+            onGuardarObservacion={actualizarObservacion}
           />
         ))}
       </main>
@@ -741,6 +887,8 @@ export default function PanelCocina() {
           entregando={!!entregando[detalle.id]}
           onPedirConfirmacion={setConfirmarId}
           onCerrar={() => setDetalleId(null)}
+          guardandoObservacion={!!guardandoObservacion[detalle.id]}
+          onGuardarObservacion={actualizarObservacion}
         />
       )}
 
